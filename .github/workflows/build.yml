@@ -1,0 +1,21 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Vet
+        run: go vet -mod=vendor -unsafeptr=false ./...
+      - name: Build Forge.exe
+        env:
+          CGO_ENABLED: '0'
+        run: go build -trimpath -mod=vendor -ldflags "-H windowsgui -s -w" -o Forge.exe ./cmd/forge
