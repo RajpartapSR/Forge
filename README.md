@@ -18,6 +18,25 @@ Forge is made by Rajpartap Singh Randhawa, publishing as EmberForge Labs.
 
 Forge makes no network connections of its own. The Manual Book inside the app (Help menu) explains every screen.
 
+## Screenshots
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/vertices-light.png">
+    <img src="docs/images/vertices-dark.png" alt="Forge editing the vertices of a mesh" width="860">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+    <img src="docs/images/home-dark.png" alt="The Forge start screen" width="420">
+  </picture>
+  <img src="docs/images/faces-dark.png" alt="Forge editing faces" width="420">
+</p>
+
+Forge follows the Windows light and dark setting.
+
 ## Download
 
 Ready-made builds, when published, are on the [Releases](../../releases) page: `Forge-Setup.exe` (a per-user installer,
