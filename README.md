@@ -1,4 +1,6 @@
-# Forge
+<h1>
+  <img src="forge-icon.png" alt="Forge icon" width="56" height="56" align="absmiddle">&nbsp;Forge
+</h1>
 
 A lightweight 3D model editor for Windows. Forge is a single native program with its own software renderer: no
 runtime to install, no graphics driver requirements, and it works fully offline.
