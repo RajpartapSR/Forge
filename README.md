@@ -30,12 +30,10 @@ Forge makes no network connections of its own. The Manual Book inside the app (H
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-    <img src="docs/images/home-dark.png" alt="The Forge start screen" width="420">
+    <img src="docs/images/home-dark.png" alt="The Forge start screen">
   </picture>
-  <img src="docs/images/faces-dark.png" alt="Forge editing faces" width="420">
+  <img src="docs/images/faces-dark.png" alt="Forge editing faces">
 </p>
-
-Forge follows the Windows light and dark setting.
 
 ## Download
 
