@@ -5,8 +5,6 @@
 A lightweight 3D model editor for Windows. Forge is a single native program with its own software renderer: no
 runtime to install, no graphics driver requirements, and it works fully offline.
 
-Forge is made by Rajpartap Singh Randhawa, publishing as EmberForge Labs.
-
 ## What it does
 
 * Edit vertices and faces: place vertices, move them with the mouse or exact values, and join them into triangle faces.
