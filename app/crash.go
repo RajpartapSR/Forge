@@ -423,6 +423,13 @@ func explainCrash(e CrashEntry) crashWords {
 			Work:     "Forge saves your model automatically as you work. Use Continue where you left off on Home to check.",
 			Next:     "If this was not a power cut or something you did, and it keeps happening, please send this report.",
 		}
+	case e.Kind == "plugin":
+		return crashWords{
+			Title:    "A plugin stopped working",
+			Happened: "A program plugin failed several times in a row (it did not answer in time, stopped with an error or sent something Forge could not use), so Forge switched it off." + in,
+			Work:     "Your model should be unchanged: Forge only applies a plugin's answer when all of it is valid.",
+			Next:     "You can turn the plugin on again on the Plugins page. If it keeps failing, look for a newer version from its author.",
+		}
 	case e.Kind == "work":
 		return crashWords{
 			Title:    "A file could not be processed",

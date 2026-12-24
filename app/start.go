@@ -3,20 +3,19 @@ package app
 import (
 	"path/filepath"
 	"time"
+
+	"forge/gfx"
 )
 
 // The start of Home. Forge always opens on a new session: until the user creates a model, imports one or continues the
 // last session, Home shows its start options (homenew.go), the title bar keeps just Help, and the workspace tabs and
-// the status bar stay away because there is nothing in them yet. Each of those three runs a short loading screen
-// (below) and then opens the workspace.
-
-// A loading screen runs for the three things that change the whole model: creating one, importing one and Delete All.
-// It shows progress for a moment, ends with a check mark, then fades out while what comes next rises into place.
+// the status bar stay away because there is nothing in them yet. Each of those three runs a short load, shown as a
+// thin line over Home (loadscreen.go) while Home itself stays on the screen, and then opens the workspace.
+// Delete All uses the same line.
 const (
-	loadMain = 1900 * time.Millisecond // the progress part
-	loadDone = 750 * time.Millisecond  // the check mark part
-	loadFade = 240 * time.Millisecond  // how long the loading card fades out at the end of it
-	loadRise = 560 * time.Millisecond  // how long the next page takes to rise into place
+	loadMain = 850 * time.Millisecond // the progress part
+	loadDone = 340 * time.Millisecond // the line finishes and fades
+	loadRise = 560 * time.Millisecond // how long the next page takes to rise into place
 )
 
 type loadKind int
@@ -25,7 +24,6 @@ const (
 	loadCreate loadKind = iota
 	loadImport
 	loadClear
-	loadLaunch   // Forge has just opened on the start screen: the splash hands over to it through a loading screen
 	loadContinue // the last session is being brought back
 )
 
@@ -43,21 +41,8 @@ type startState struct {
 	then     Screen    // where a continued session picks up once the loading screen is over
 }
 
-// mainDur and doneDur say how long the progress part and the check mark part of this loading screen last. The one that
-// follows the splash is a little shorter: nothing is being made, it only hands over to the start screen.
-func (st *startState) mainDur() time.Duration {
-	if st.kind == loadLaunch {
-		return 1400 * time.Millisecond
-	}
-	return loadMain
-}
-
-func (st *startState) doneDur() time.Duration {
-	if st.kind == loadLaunch {
-		return 600 * time.Millisecond
-	}
-	return loadDone
-}
+func (st *startState) mainDur() time.Duration { return loadMain }
+func (st *startState) doneDur() time.Duration { return loadDone }
 
 // beginLoad starts a loading screen.
 func (a *App) beginLoad(kind loadKind, label string) {
@@ -78,20 +63,7 @@ func (a *App) syncStarted() {
 	if n, t := a.M.Counts(); n+t > 0 {
 		a.S.Started = true
 		a.saveSettings()
-		if a.UI != nil && a.UI.In != nil {
-			a.start.reveal = a.UI.In.Now // a model that comes back (Undo) rises into place too
-		}
 	}
-}
-
-// revealRise says how far down (in pixels) the page below the banner still has to rise, 0 when it is in place.
-func (a *App) revealRise() float32 {
-	r := a.start.reveal
-	if r.IsZero() || !a.animOn() {
-		return 0
-	}
-	k := clamp01(float32(a.UI.In.Now.Sub(r)) / float32(loadRise))
-	return a.UI.dp(26) * (1 - easeOutCubic(k))
 }
 
 // ready says whether the workspace (menus, tabs, status bar) is showing: there is a model and no loading screen is
@@ -102,16 +74,16 @@ func (a *App) ready() bool { return a.S.Started && (!a.start.loading || a.start.
 func (a *App) Loading() bool { return a.start.loading }
 
 // StartScreen says whether Home is showing the Create / Import start options. The preview tests use it.
-func (a *App) StartScreen() bool { return a.S.Accepted && !a.S.Started }
+func (a *App) StartScreen() bool { return !a.S.Started }
 
-// runLoader keeps a loading screen going and paints it over the Home area. It returns true while one is showing, so
-// Home does not draw itself under it.
-func (a *App) runLoader(cx, cy, cw, ch float32) bool {
+// runLoader keeps a load going. It only moves the load along: Home draws itself as usual, and drawLoadOverlay paints
+// the line over it afterwards.
+func (a *App) runLoader() {
 	u := a.UI
 	now := u.In.Now
 	st := &a.start
 	if !st.loading {
-		return false
+		return
 	}
 	el := now.Sub(st.t0)
 	if st.doneAt.IsZero() && el >= st.mainDur() && (st.kind != loadImport || st.jobDone) {
@@ -119,18 +91,49 @@ func (a *App) runLoader(cx, cy, cw, ch float32) bool {
 	}
 	if st.loading && !st.doneAt.IsZero() && now.Sub(st.doneAt) >= st.doneDur() {
 		st.loading = false
-		st.reveal = now
 		if st.kind == loadContinue && st.then != ScrHome {
 			a.go_(st.then) // the editor the user was in
-			return false
 		}
 	}
+}
+
+// drawLoadOverlay paints the loading line over Home. With the Transition line setting on it runs along the top edge
+// of the page. Otherwise Home is shadowed and a short line runs in the middle of the window; when the load is done
+// the shadow lifts and the page below it, already refreshed, shows again.
+func (a *App) drawLoadOverlay(cx, cy, cw, ch float32) {
+	u := a.UI
+	st := &a.start
 	if !st.loading {
-		return false
+		return
 	}
-	a.loaderShown, a.loaderFull = true, true // when it ends the whole window fades into what follows
-	a.drawLoadingScreen(cx, cy, cw, ch, now)
-	return true
+	now := u.In.Now
+	el := now.Sub(st.t0)
+	p := 0.92 * easeInOut(clamp01(float32(el)/float32(st.mainDur())))
+	alpha, shade := float32(1), clamp01(float32(el)/float32(160*time.Millisecond))
+	if !st.doneAt.IsZero() {
+		d := now.Sub(st.doneAt)
+		p = lerp(p, 1, easeOutCubic(clamp01(float32(d)/float32(120*time.Millisecond))))
+		alpha = 1 - clamp01(float32(d-(st.doneDur()-180*time.Millisecond))/float32(180*time.Millisecond))
+		shade = 1 - easeInOut(clamp01(float32(d-120*time.Millisecond)/float32(st.doneDur()-120*time.Millisecond)))
+		if alpha > shade {
+			alpha = shade
+		}
+	}
+	if a.S.FxLine {
+		a.drawLoadLine(cx, cy, cw, p, alpha)
+	} else {
+		u.C.FillRectF(cx, cy, cw, ch, u.Th.Bg.WithAlpha(uint8(170*easeOutCubic(shade)+0.5)))
+		// the line sits on a solid block in the colors of the theme, so nothing of the shadowed page shows around it
+		lw, padX, padY := u.dp(220), u.dp(28), u.dp(22)
+		bw, bh := lw+2*padX, u.dp(3)+2*padY
+		bx, by := cx+(cw-bw)/2, cy+(ch-bh)/2
+		ba := clamp01(min(alpha, easeOutCubic(shade)))
+		fade := func(col gfx.Color) gfx.Color { return col.WithAlpha(uint8(float32(col.A)*ba + 0.5)) }
+		u.C.FillRoundRect(bx, by, bw, bh, u.dp(10), fade(u.Th.Dialog))
+		u.C.StrokeRoundRect(bx, by, bw, bh, u.dp(10), 1, fade(u.Th.Stroke))
+		a.drawLoadLine(bx+padX, by+padY, lw, p, ba)
+	}
+	u.Wake(16 * time.Millisecond)
 }
 
 // finishLoad does what the loading screen was for, at the moment its progress part is over.
@@ -156,12 +159,9 @@ func (a *App) finishLoad(now time.Time) {
 			st.doneAt = now
 		} else { // nothing came in: straight back to where the user was
 			st.loading = false
-			st.reveal = now
 		}
 	case loadClear:
 		a.showToast("Everything was deleted.", "Undo", a.undo)
-		st.doneAt = now
-	case loadLaunch:
 		st.doneAt = now
 	case loadContinue:
 		a.restoreSession()
@@ -173,7 +173,7 @@ func (a *App) finishLoad(now time.Time) {
 // importJob reads a model file off the UI thread. On Home it runs behind the loading screen (the model is added when
 // the screen reaches its end); anywhere else it uses the small progress window.
 func (a *App) importJob(path string, work func() func()) {
-	if a.scr != ScrHome || a.start.loading || !a.S.Accepted {
+	if a.scr != ScrHome || a.start.loading {
 		a.runJob("Reading "+filepath.Base(path)+"...", work)
 		return
 	}
@@ -182,22 +182,4 @@ func (a *App) importJob(path string, work func() func()) {
 		a.start.jobDone = true
 		a.start.finish = done
 	})
-}
-
-var loadSteps = [][]string{
-	loadCreate:   {"Preparing your workspace", "Setting up the canvas", "Almost ready"},
-	loadImport:   {"Reading the file", "Building vertices and faces", "Almost ready"},
-	loadClear:    {"Removing vertices and faces", "Clearing reference pictures", "Removing the saved copy"},
-	loadLaunch:   {"Loading your settings", "Preparing the start screen", "Almost ready"},
-	loadContinue: {"Finding your last session", "Restoring your model", "Almost ready"},
-}
-
-var loadTitlesBack = struct{ doing, done, after string }{"Starting Forge", "Forge is ready", "Opening your workspace"}
-
-var loadTitles = []struct{ doing, done, after string }{
-	loadCreate:   {"Creating your model", "Your model is ready", "Opening your workspace"},
-	loadImport:   {"Importing your model", "Model imported", "Opening your workspace"},
-	loadClear:    {"Deleting your model", "Everything deleted", "Taking you back to the start"},
-	loadLaunch:   {"Starting Forge", "Forge is ready", "Opening the start screen"},
-	loadContinue: {"Restoring your session", "Session restored", "Opening your workspace"},
 }

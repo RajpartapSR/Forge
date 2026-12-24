@@ -112,6 +112,10 @@ func (a *App) toolPanels(x, y, w float32) float32 {
 		caption(px, py, pw, "Split Edge: pick two joined vertices.")
 	})
 
+	y = a.clothPanel(x, y, w, hasMesh)
+	y = a.linksPanel(x, y, w, hasMesh, caption)
+	y = a.guidesPanel(x, y, w, hasMesh, caption)
+
 	h = btn + capText
 	a.panelSumFor("tool-sel", "Grow · Shrink", false)
 	y = a.panel("tool-sel", "Selection", x, y, w, h, false, func(px, py, pw float32) {
@@ -147,7 +151,9 @@ func (a *App) toolPanels(x, y, w float32) float32 {
 		a.snapPanel(px, py, pw, hasMesh, caption)
 	})
 
-	h = 2*row + 2*btn - u.dp(6)
+	shapes := a.pluginShapes()
+	shapeRows := (len(shapes) + 1) / 2
+	h = 2*row + 5*btn - u.dp(6) + float32(shapeRows)*btn
 	y = a.panel("tool-add", "Add Mesh", x, y, w, h, true, func(px, py, pw float32) {
 		a.toolField(px, py, pw, "Size", "tl-size", &a.tin.size, false)
 		py += row
@@ -158,8 +164,30 @@ func (a *App) toolPanels(x, y, w float32) float32 {
 			a.toolAdd(kinds[i])
 		}
 		py += btn
-		if i := a.btnRow("tl-p2", px, py, pw, []string{"Cone", "Sphere"}, true); i >= 0 {
+		if i := a.btnRow("tl-p2", px, py, pw, []string{"Cone", "Sphere", "Capsule"}, true); i >= 0 {
 			a.toolAdd(kinds[3+i])
+		}
+		py += btn
+		if i := a.btnRow("tl-p3", px, py, pw, []string{"Dome", "Disc", "Ring"}, true); i >= 0 {
+			a.toolAdd(kinds[6+i])
+		}
+		py += btn
+		if i := a.btnRow("tl-p4", px, py, pw, []string{"Star", "Blade"}, true); i >= 0 {
+			a.toolAdd(kinds[9+i])
+		}
+		py += btn
+		if i := a.btnRow("tl-pic", px, py, pw, []string{"From Picture"}, true); i == 0 {
+			a.pickPictureMesh()
+		}
+		for r := 0; r < shapeRows; r++ {
+			py += btn
+			var labels []string
+			for _, s := range shapes[r*2 : min(r*2+2, len(shapes))] {
+				labels = append(labels, s.shape.Name)
+			}
+			if i := a.btnRow("tl-ps"+itoa(r), px, py, pw, labels, true); i >= 0 {
+				a.toolAddShape(shapes[r*2+i].shape)
+			}
 		}
 	})
 	return y

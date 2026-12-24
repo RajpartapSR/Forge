@@ -34,10 +34,15 @@ func LoadState(dir string, m *Model) {
 	if err := decodeState(data, m); err == nil {
 		loadTextureState(dir, m)
 		loadSnapshots(dir, m)
+		loadLinks(dir, m)
+		loadGuides(dir, m)
+		LoadKind(dir, m)
+		loadModelAnim(dir, m)
 	} else {
 		m.mu.Lock()
 		m.Nodes = map[int]*DataNode{}
 		m.Triangles = map[int]*Triangle{}
+		m.Links, m.NextLink = nil, 0
 		m.NextNode, m.NextTri = 0, 0
 		m.mu.Unlock()
 		os.Rename(path, filepath.Join(dir, "state.bad"))
@@ -239,11 +244,14 @@ func SaveState(dir string, m *Model) error {
 	if ep != epoch.Load() {
 		return nil
 	}
+	SaveGuides(dir, m)
+	SaveKind(dir, m)
+	writeAnim(dir, m.Anim()) // the file lock is held here
 	snap := m.Snapshot()
-	if len(snap.NodeIDs) == 0 && len(snap.Tris) == 0 && len(snap.Mats) == 0 && snap.NextNode == 0 && snap.NextTri == 0 {
+	if len(snap.NodeIDs) == 0 && len(snap.Tris) == 0 && len(snap.Mats) == 0 && len(snap.Links) == 0 && snap.NextNode == 0 && snap.NextTri == 0 {
 		// A project with nothing in it has nothing to keep: no empty file is written, and one left from
 		// earlier work is removed (this is what closing Forge after Delete All does).
-		for _, n := range []string{"state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin"} {
+		for _, n := range []string{"state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin", linksFile} {
 			os.Remove(filepath.Join(dir, n))
 		}
 		lastTexSaved = nil
@@ -256,6 +264,7 @@ func SaveState(dir string, m *Model) error {
 	err := WriteFileSafe(filepath.Join(dir, "state.bin"), data)
 	saveTextureState(dir, snap)
 	saveSnapshots(dir, m)
+	saveLinks(dir, m)
 	return err
 }
 
@@ -263,7 +272,7 @@ func DeleteState(dir string) {
 	fileLock.Lock()
 	defer fileLock.Unlock()
 	epoch.Add(1)
-	for _, n := range []string{"state.bin", "state.tmp", "state.bad", "state.bin.part", "uvs.bin", "uvs.bad", "textures.bin", "textures.bad", "snapshots.bin", "snapshots.bad", "anim.bin", "anim.bad"} {
+	for _, n := range []string{"state.bin", "state.tmp", "state.bad", "state.bin.part", "uvs.bin", "uvs.bad", "textures.bin", "textures.bad", "snapshots.bin", "snapshots.bad", "anim.bin", "anim.bad", linksFile, "links.bad", guidesFile, "guides.bad", kindFile} {
 		os.Remove(filepath.Join(dir, n))
 	}
 	lastTexSaved = nil

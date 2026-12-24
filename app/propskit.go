@@ -78,8 +78,10 @@ func (a *App) propTabs() []propTab {
 // propKeyTab says which tab a section lives on.
 var propKeyTab = map[string]string{
 	"nodes-active": "item", "tris-active": "item", "proportional": "item", "tool-xform": "item",
-	"tool-mesh": "tools", "tool-edge": "tools", "tool-sel": "tools", "tool-measure": "tools", "tool-sym": "tools",
-	"tool-snap": "tools", "tool-add": "tools",
+	"tool-mesh": "tools", "tool-edge": "tools", "tool-sel": "tools", "tool-measure": "tools", "tool-sym": "tools", "tool-links": "tools",
+	"tool-guides": "tools",
+	"tool-cloth":  "tools",
+	"tool-snap":   "tools", "tool-add": "tools",
 	"parts": "parts", "materials": "mat", "reference": "ref",
 	"nodes-tips": "tips", "tris-tips": "tips", "uv-tips": "tips", "paint-tips": "tips",
 	"uv-scope": "map", "materials-uv": "map", "uv-project": "map", "uv-unwrap": "map",

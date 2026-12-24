@@ -91,7 +91,7 @@ func (a *App) UseTheme(t *Theme) {
 
 // SetThemeMode chooses Light, Dark or the Windows setting ("light", "dark", "auto") and remembers it.
 func (a *App) SetThemeMode(mode string) {
-	if mode != "light" && mode != "dark" && mode != "auto" || mode == a.S.Theme {
+	if mode != "light" && mode != "dark" && mode != "auto" && !a.pluginThemeKnown(mode) || mode == a.S.Theme {
 		return
 	}
 	was := a.theme().Dark
@@ -110,6 +110,9 @@ func (a *App) themeLabel() string {
 		return "Light"
 	case "dark":
 		return "Dark"
+	}
+	if n := a.pluginThemeName(a.S.Theme); n != "" {
+		return n
 	}
 	return "System Settings"
 }

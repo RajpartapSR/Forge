@@ -45,7 +45,7 @@ var (
 // project can never write outside Forge's own folder.
 func ProjectFileOK(name string) bool {
 	switch name {
-	case "state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin", "parts.txt", "references.txt", "project.txt":
+	case "state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin", "links.json", "guides.json", "kind.txt", "parts.txt", "references.txt", "project.txt":
 		return true
 	}
 	if strings.HasPrefix(name, "reference-") && strings.HasSuffix(name, ".png") {

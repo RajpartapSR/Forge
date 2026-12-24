@@ -235,22 +235,25 @@ func (a *App) viewKeys(in *Input) {
 			a.view = orbitView
 		case a.keyIs(k, "clean"):
 			a.toggleClean()
+		case a.keyIs(k, "hide-verts"):
+			a.toggleVerts()
 		}
 	}
 }
 
 // viewButtons puts Top / Front / Side / Orbit in an editor header.
 func (a *App) viewButtons(hb *hbar, pre string) {
-	total := float32(0)
-	for _, d := range views {
-		total += hb.btnW(d.name, nil) + hb.u.dp(5)
+	names := make([]string, len(views))
+	for i, d := range views {
+		names[i] = d.name
 	}
-	hb.keep(total)
+	hb.segBegin(names...)
 	for i, d := range views {
 		if hb.button(pre+"-view-"+d.name, d.name, nil, a.view == i, true) {
 			a.view = i
 		}
 	}
+	hb.segEnd()
 }
 
 // ViewName is the view the editors show: Top, Front, Side or Orbit.
@@ -428,4 +431,16 @@ func (cv *canvasView) frameNodes(m *core.Model, ids []int) {
 			cv.cam.pivot[a] = (lo[a] + hi[a]) / 2
 		}
 	}
+}
+
+// modeSwitch is the choice between Vertices and Faces at the left of the Modeling header.
+func (a *App) modeSwitch(hb *hbar) {
+	hb.segBeginIcon("Vertices", "Faces")
+	if hb.button("mode-Vertices", "Vertices", IconNodes, a.scr == ScrNodes, true) && a.scr != ScrNodes {
+		a.modePend, a.modeTo = true, ScrNodes
+	}
+	if hb.button("mode-Faces", "Faces", IconTri, a.scr == ScrTris, true) && a.scr != ScrTris {
+		a.modePend, a.modeTo = true, ScrTris
+	}
+	hb.segEnd()
 }

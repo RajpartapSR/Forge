@@ -175,6 +175,17 @@ type shotScene struct {
 	// Orbit view has them
 	manual               bool
 	mScale, mOffX, mOffY float32
+
+	// src is the model to draw when it is not the open one (a private copy posed by the cloth preview)
+	src *core.Model
+}
+
+// model is what the scene draws.
+func (sc *shotScene) model(a *App) *core.Model {
+	if sc.src != nil {
+		return sc.src
+	}
+	return a.M
 }
 
 func (a *App) newScene() *shotScene {
@@ -205,7 +216,7 @@ func (a *App) shotRender(sc *shotScene, w, h, ss int, yaw, pitch float32, tight 
 		cv.setRect(u, 0, 0, float32(W), float32(H))
 		cv.tex.newFrame()
 		c.PushClip(image.Rect(0, 0, W, H))
-		m := a.M
+		m := sc.model(a)
 		m.Lock()
 		a.shotFit(sc, tight)
 		if len(m.Triangles) > 0 {
@@ -243,7 +254,7 @@ func (a *App) shotFit(sc *shotScene, tight bool) {
 	if tight {
 		lo := [2]float32{float32(math.Inf(1)), float32(math.Inf(1))}
 		hi := [2]float32{float32(math.Inf(-1)), float32(math.Inf(-1))}
-		for _, n := range a.M.Nodes {
+		for _, n := range sc.model(a).Nodes {
 			h, v, _ := cv.cam.project(n.X, n.Y, n.Z)
 			lo[0], hi[0] = minf(lo[0], h), maxf(hi[0], h)
 			lo[1], hi[1] = minf(lo[1], v), maxf(hi[1], v)

@@ -184,16 +184,13 @@ func (a *App) displayButtons(hb *hbar, pre string) {
 		return
 	}
 	hb.sep()
-	total := float32(0)
-	for _, n := range texModeNames {
-		total += hb.btnW(n, nil) + hb.u.dp(5)
-	}
-	hb.keep(total)
+	hb.segBegin(texModeNames[:]...)
 	for i, n := range texModeNames {
 		if hb.button(pre+"-disp-"+n, n, nil, a.texs.mode == i, true) {
 			a.texs.mode = i
 		}
 	}
+	hb.segEnd()
 }
 
 // ---------------------------------------------------------------- the Material panel

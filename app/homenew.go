@@ -373,7 +373,7 @@ func (a *App) lookBody(x, y, w float32, v int, p string) float32 {
 	// theme
 	rh := u.dp(lkThemeH)
 	c.Text(lf, "Theme", x, mid(y, rh), th.Body)
-	cur := map[string]int{"auto": 0, "light": 1, "dark": 2}[a.S.Theme]
+	cur := a.themeSegIndex()
 	if g := u.Segments(p+"theme", x+labW, y+(rh-u.dp(30))/2, w-labW, u.dp(30), []string{"System", "Light", "Dark"}, cur, true); g >= 0 {
 		a.SetThemeMode([]string{"auto", "light", "dark"}[g])
 	}
@@ -944,6 +944,10 @@ func (a *App) recentItem(i int, e RecentEntry, x, y, w, h float32, grid bool, p 
 		pw := w - u.dp(16)
 		c.FillRoundRect(x+u.dp(8), y+u.dp(8), pw, thumbH-u.dp(8), u.dp(4), th.Canvas)
 		a.recentThumb(e, x+u.dp(8), y+u.dp(8), pw, thumbH-u.dp(8))
+		if e.Kind != "" {
+			kh := a.kindPillH()
+			a.kindPill(x+u.dp(14), y+thumbH-u.dp(6)-kh, pw-u.dp(12), e.Kind)
+		}
 		bx, by = x+w-u.dp(12)-ib, y+u.dp(12)
 		ty := y + thumbH + u.dp(6)
 		tx, tw = x+u.dp(12), w-u.dp(24)
@@ -978,8 +982,19 @@ func (a *App) recentItem(i int, e RecentEntry, x, y, w, h float32, grid bool, p 
 			c.Text(nf, nf.Fit(filepath.Base(e.Path), nameW), tx, ty+nf.Ascent, th.Text)
 			ty += nf.Ascent + nf.Descent + u.dp(3)
 			c.Text(pf, pf.Fit(counts, tw), tx, ty+pf.Ascent, th.Muted)
-			c.Text(pf, pf.Fit(recentWhen(e.At, now), tw), tx, ty+lh+pf.Ascent, th.Muted)
+			when := pf.Fit(recentWhen(e.At, now), tw)
+			c.Text(pf, when, tx, ty+lh+pf.Ascent, th.Muted)
+			if e.Kind != "" {
+				wx := pf.Width(when) + u.dp(8)
+				a.kindPill(tx+wx, ty+lh+(pf.Ascent+pf.Descent)/2-a.kindPillH()/2, tw-wx, e.Kind)
+			}
 		} else {
+			if e.Kind != "" && !over {
+				if kw := a.kindPill(0, -1000, tw/2, e.Kind); kw > 0 { // measure first
+					tw -= kw + u.dp(8)
+					a.kindPill(tx+tw+u.dp(8), y+(h-a.kindPillH())/2, kw+1, e.Kind)
+				}
+			}
 			total := nf.Ascent + nf.Descent + u.dp(1) + pf.Ascent + pf.Descent
 			ty := y + (h-total)/2
 			c.Text(nf, nf.Fit(filepath.Base(e.Path), tw), tx, ty+nf.Ascent, th.Text)
@@ -1003,6 +1018,39 @@ func (a *App) recentItem(i int, e RecentEntry, x, y, w, h float32, grid bool, p 
 		return true
 	}
 	return false
+}
+
+// tagFill draws a small label as the solid accent pill every tag in the app shares (the model kind, the format on an
+// export card, the repeat count of a problem report, a version badge): the accent fill with the text that sits on it.
+func (u *UI) tagFill(f *gfx.Face, label string, x, y, w, h float32) {
+	u.C.FillRoundRect(x, y, w, h, h/2, u.Th.Accent.WithAlpha(0xdd))
+	u.C.Text(f, label, x+(w-f.Width(label))/2, y+h/2+(f.Ascent-f.Descent)/2, u.Th.OnAccent)
+}
+
+// kindPillH is the height of the small kind label on a recent card.
+func (a *App) kindPillH() float32 {
+	u := a.UI
+	f := u.F(4, 11)
+	return f.Ascent + f.Descent + u.dp(4)
+}
+
+// kindPill draws the kind label of a recent card as a small accent pill at x, y and returns its width. It draws nothing
+// (and returns 0) when the label would not fit in maxW; a y far above the screen only measures.
+func (a *App) kindPill(x, y, maxW float32, kind string) float32 {
+	u := a.UI
+	f := u.F(4, 11)
+	w := f.Width(kind) + u.dp(14)
+	if w > maxW {
+		if maxW < u.dp(48) {
+			return 0
+		}
+		kind = f.Fit(kind, maxW-u.dp(14))
+		w = f.Width(kind) + u.dp(14)
+	}
+	if y > -500 {
+		u.tagFill(f, kind, x, y, w, a.kindPillH())
+	}
+	return w
 }
 
 func (a *App) recentThumb(e RecentEntry, x, y, w, h float32) {
@@ -1330,10 +1378,8 @@ func (a *App) homeRecentAsk(x, y, w, h float32) {
 // ---------------------------------------------------------------- the page
 
 func (a *App) drawHome(cx, cy, cw, ch float32) {
-	if a.runLoader(cx, cy, cw, ch) {
-		a.hpop = ""
-		return
-	}
+	a.runLoader()
+	defer a.drawLoadOverlay(cx, cy, cw, ch)
 	u := a.UI
 	a.homeHeroBottom = 0
 	pad, gap := u.dp(14), u.dp(10)

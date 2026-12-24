@@ -197,9 +197,49 @@ func (a *App) homeInfo(x, y, w, h float32, lines int) {
 		total += r.f.Ascent + r.f.Descent + u.dp(2)
 	}
 	ty := y + (h-total)/2
-	for _, r := range rows {
-		c.Text(r.f, r.f.Fit(r.s, w), x, ty+r.f.Ascent, r.c)
+	for i, r := range rows {
+		shown := r.f.Fit(r.s, w)
+		c.Text(r.f, shown, x, ty+r.f.Ascent, r.c)
+		if i == 0 {
+			a.kindChip(x+r.f.Width(shown)+u.dp(10), ty+(r.f.Ascent+r.f.Descent)/2, x+w, a.M.Kind())
+		}
 		ty += r.f.Ascent + r.f.Descent + u.dp(2)
+	}
+}
+
+// kindChip draws the model kind as a small rounded label that opens the Model Kind window. With no kind it is a faint
+// "+ Kind" outline. It is skipped when there is no room before right.
+func (a *App) kindChip(x, midY, right float32, kind string) {
+	u, c, th := a.UI, a.UI.C, a.UI.Th
+	f := u.F(4, 12)
+	label := kind
+	if label == "" {
+		label = "+ Kind"
+	}
+	h := f.Ascent + f.Descent + u.dp(6)
+	w := f.Width(label) + u.dp(18)
+	if x+w > right {
+		return
+	}
+	y := midY - h/2
+	hover, _, clicked := u.behave("h-kind", x, y, w, h, true)
+	if kind == "" {
+		edge := th.Stroke
+		if hover {
+			edge = th.Accent
+		}
+		c.StrokeRoundRect(x, y, w, h, h/2, 1, edge)
+		c.Text(f, label, x+u.dp(9), y+u.dp(3)+f.Ascent, th.Muted)
+	} else {
+		bg := th.Accent.WithAlpha(0xdd) // the same solid pill as on the recent cards
+		if hover {
+			bg = th.Accent
+		}
+		c.FillRoundRect(x, y, w, h, h/2, bg)
+		c.Text(f, label, x+u.dp(9), y+u.dp(3)+f.Ascent, th.OnAccent)
+	}
+	if clicked {
+		a.OpenKind()
 	}
 }
 
@@ -210,9 +250,6 @@ func (a *App) homePreview(x, y, w, h float32) {
 	u, c, th := a.UI, a.UI.C, a.UI.Th
 	c.FillRoundRect(x, y, w, h, u.dp(5), th.Stroke)
 	c.FillRoundRect(x+1, y+1, w-2, h-2, u.dp(5)-1, th.Canvas)
-	if a.measuring {
-		return
-	}
 	f := u.F(4, 12.5)
 	say := func(s string) {
 		c.Text(f, f.Fit(s, w-u.dp(16)), x+(w-minf(f.Width(s), w-u.dp(16)))/2, y+h/2+(f.Ascent-f.Descent)/2, th.Muted)
@@ -506,6 +543,9 @@ func (a *App) homeDrop(x, y, w, h float32) {
 		c.Line(x+w-in, py, x+w-in, e, lw, col)
 	}
 
+	if a.start.loading && !a.S.FxLine { // under the shadowed load only the empty frame stays: no globe, words or buttons
+		return
+	}
 	tf, sf, bf := u.F(7, 19), u.F(4, 12.5), u.F(5, 13.5)
 	title, sub := "Drop a model here", "A model file or .forge project"
 	hint := "Vertices, Faces, UV and Paint unlock once a model is open."
@@ -626,3 +666,13 @@ func wireGlobe(c *gfx.Canvas, cx, cy, r, lw float32, col gfx.Color) {
 		ellipse(r*float32(j)/4, r, 0)
 	}
 }
+
+// SetHomeAngleForTest turns the picture on Home to an angle (the preview tests use it).
+func (a *App) SetHomeAngleForTest(yaw, pitch float32) {
+	if v := &a.hv; v.cv != nil {
+		v.cv.cam.yaw, v.cv.cam.pitch = yaw, pitch
+	}
+}
+
+// MarkProjectSavedForTest says the model is as it was when saved as a project of this name (the preview tests use it).
+func (a *App) MarkProjectSavedForTest(name string) { a.projRev, a.projName = a.M.Rev(), name }

@@ -237,13 +237,7 @@ func (a *App) drawUV(cx, cy, cw, ch float32) {
 	header := func(hb *hbar) {
 		hb.title(IconGrid, "UV")
 		hb.sep()
-		if hb.button("uv-undo", "Undo", IconUndo, false, m.CanUndo()) {
-			a.undo()
-		}
-		if hb.button("uv-redo", "Redo", IconRedo, false, m.CanRedo()) {
-			a.redo()
-		}
-		hb.sep()
+		hb.segBeginIcon("Select All", "Linked", "Deselect")
 		if hb.button("uv-all", "Select All", IconBox, false, true) {
 			e.selectAll(m)
 		}
@@ -253,7 +247,9 @@ func (a *App) drawUV(cx, cy, cw, ch float32) {
 		if hb.button("uv-none", "Deselect", IconClose, false, len(e.sel) > 0) {
 			e.sel = map[core.UVRef]bool{}
 		}
+		hb.segEnd()
 		hb.sep()
+		hb.segIcons(4)
 		if hb.button("uv-pic", "Picture", IconEye, !e.hidePic, true) {
 			e.hidePic = !e.hidePic
 		}
@@ -266,6 +262,7 @@ func (a *App) drawUV(cx, cy, cw, ch float32) {
 		if hb.button("uv-frame", "Frame All", IconFrame, false, true) {
 			e.fit = true
 		}
+		hb.segEnd()
 	}
 	dry := u.dryHeader(rx, cy, rw)
 	header(dry)

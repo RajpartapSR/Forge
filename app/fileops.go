@@ -32,7 +32,7 @@ func (a *App) modelChanged() {
 
 // pickModel asks for one .xml or .obj file and imports it.
 func (a *App) pickModel() {
-	if p, ok := a.Host.OpenFile("Import model", filtModel, a.S.LastDir); ok {
+	if p, ok := a.Host.OpenFile("Import model", a.modelFilter(), a.S.LastDir); ok {
 		a.importFile(p)
 	}
 }
@@ -43,7 +43,7 @@ func (a *App) importFile(path string) {
 		a.openProjectAsk(path)
 		return
 	}
-	if !a.S.Started && a.S.Accepted { // from the start screen: a saved session that Continue offers is about to be replaced
+	if !a.S.Started { // from the start screen: a saved session that Continue offers is about to be replaced
 		a.replaceSessionThen("Importing "+filepath.Base(path), func() { a.importFileNow(path) })
 		return
 	}
@@ -62,6 +62,10 @@ func (a *App) importFileNow(path string) {
 	case ".forge":
 		a.guardImport(path, ext, func() { a.importProject(path) })
 	default:
+		if pf, ok := a.pluginImportFor(ext); ok {
+			a.importPluginFile(pf, path)
+			return
+		}
 		a.showToast("Forge opens .xml, .obj, .stl, .ply, .off, .glb, .gltf and .forge files.", "", nil)
 	}
 }

@@ -75,7 +75,7 @@ var fileFormats = []fmtSection{
 		{"Works with", "Help > Crash Reports. Forge never sends a report anywhere on its own."},
 	}},
 	{"The folder Forge keeps for you", "Forge saves your work as you go in its own folder (About Us > Open data folder shows where). These files are for Forge, not for opening by hand.", [][2]string{
-		{"Files", "state.bin (the mesh), uvs.bin and textures.bin (UV layout and pictures), snapshots.bin, anim.bin, parts.txt, references.txt and the reference pictures."},
+		{"Files", "state.bin (the mesh), uvs.bin and textures.bin (UV layout and pictures), snapshots.bin, anim.bin, links.json (the links of a scene file), guides.json (guides and the reference mesh), kind.txt (the model kind), parts.txt, references.txt and the reference pictures."},
 		{"Backups", "To keep a copy that you can store anywhere, save a Forge Project. A project is one file; the folder is not."},
 	}},
 	{"Opening files from Windows", "There are four ways to bring a file into Forge.", [][2]string{

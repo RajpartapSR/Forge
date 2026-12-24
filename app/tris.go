@@ -192,22 +192,25 @@ func (a *App) drawTris(cx, cy, cw, ch float32) {
 
 	// viewport header (measured first: on a narrow window the buttons continue on a second row)
 	header := func(hb *hbar) {
-		hb.title(IconTri, "Faces")
+		a.modeSwitch(hb)
 		hb.sep()
 		tri = nil
 		if clean { // view-only: just the ways of looking at the model
 			a.viewButtons(hb, "t")
 			a.displayButtons(hb, "t")
 			hb.sep()
+			hb.segIcons(2)
 			if hb.button("t-frame", "Frame All", IconFrame, false, true) {
 				e.fit = true
 			}
 			a.cleanButton(hb, "t")
+			hb.segEnd()
 			return
 		}
 		if !e.build && len(e.set) > 0 {
 			tri = m.Triangles[e.sel]
 		}
+		hb.segBeginIcon("New Face", "Delete")
 		if hb.button("t-add", "New Face", IconAdd, e.build, !e.build) {
 			e.build, e.nPicked = true, 0
 			e.clear()
@@ -225,30 +228,22 @@ func (a *App) drawTris(cx, cy, cw, ch float32) {
 			}
 			tri = nil
 		}
-		hb.sep()
-		if hb.button("t-undo", "Undo", IconUndo, false, m.CanUndo()) {
-			a.undo()
-			tri = nil
-		}
-		if hb.button("t-redo", "Redo", IconRedo, false, m.CanRedo()) {
-			a.redo()
-			tri = nil
-		}
+		hb.segEnd()
 		hb.sep()
 		if !quad {
 			a.viewButtons(hb, "t")
 		}
 		a.displayButtons(hb, "t")
 		hb.sep()
-		if !hb.fitLabels("Box Select", "Grid", "Quad View", "Frame All", "Clean") {
-			hb.compact = true // too many tools for the width: they show their icons, with the names as tooltips
-		}
+		hb.segIcons(2)
 		if hb.button("t-box", "Box Select", IconBox, e.boxMode, !e.build) {
 			e.boxMode = !e.boxMode
 		}
 		if hb.button("t-grid", "Grid", IconGrid, e.grid, true) {
 			e.grid = !e.grid
 		}
+		hb.segEnd()
+		hb.segIcons(4)
 		if hb.button("t-frame", "Frame All", IconFrame, false, true) {
 			e.fit = true
 			for _, p := range a.quadPanes {
@@ -260,7 +255,9 @@ func (a *App) drawTris(cx, cy, cw, ch float32) {
 		if hb.button("t-quad", "Quad View", IconQuad, a.quad, true) {
 			a.SetQuadView(!a.quad)
 		}
+		a.vertsButton(hb, "t")
 		a.cleanButton(hb, "t")
+		hb.segEnd()
 	}
 	dry := u.dryHeader(rx, cy, rw)
 	header(dry)
@@ -368,12 +365,13 @@ func (a *App) drawTris(cx, cy, cw, ch float32) {
 		e.begin(u, m, vx, vy, vw, vh)
 		e.drawGrid(u)
 		e.drawGhost(u)
+		e.drawGuides(u, m)
 		m.Lock()
 		e.drawTriangles(u, m, e.set)
 		half := e.nodeHalf(u)
 		vertexIDs := m.OrderedNodeIDs()
-		if clean {
-			vertexIDs = nil // no vertex marks in Clean View
+		if clean || (a.vertsHidden() && !e.build) {
+			vertexIDs = nil // no vertex marks in Clean View, or while they are hidden (a new face needs them to pick)
 		}
 		for _, id := range vertexIDs {
 			if e.hide.effN[id] {
@@ -386,6 +384,9 @@ func (a *App) drawTris(cx, cy, cw, ch float32) {
 			} else if sx > vx && sy > vy && sx < vx+vw && sy < vy+vh {
 				e.vertex(u, sx, sy, half, false)
 			}
+		}
+		if !clean {
+			e.drawPins(u, m, a.cl.d.pins)
 		}
 		m.Unlock()
 		readout := "Mesh  |  Scale " + core.F2(e.vp.Scale)

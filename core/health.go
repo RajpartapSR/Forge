@@ -152,6 +152,7 @@ func (m *Model) Fix(kinds HealthKind) (verts, tris, flipped int) {
 		for id := range remap {
 			delete(m.Nodes, id)
 		}
+		m.remapLinksLocked(remap)
 		for _, t := range m.Triangles {
 			for i, v := range t.IDs {
 				if r, ok := remap[v]; ok {
@@ -199,7 +200,7 @@ func (m *Model) Fix(kinds HealthKind) (verts, tris, flipped int) {
 		}
 	}
 	if kinds&HLoose != 0 {
-		used := map[int]bool{}
+		used := m.linkNodesLocked() // a vertex that only a link uses is not loose
 		for _, t := range m.Triangles {
 			for _, v := range t.IDs {
 				used[v] = true

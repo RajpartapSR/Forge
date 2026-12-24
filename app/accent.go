@@ -6,8 +6,7 @@ import (
 )
 
 // Accent colors. The accent is the color of everything that is "active": the default buttons, the selected tab,
-// switches, sliders, highlights and the selection in the viewports. The user picks one of seven on the Welcome page
-// (and can change it later on Home). Every token that carries text is derived with a contrast check, so text keeps a
+// switches, sliders, highlights and the selection in the viewports. The user picks one of seven in Look & Feel on Home. Every token that carries text is derived with a contrast check, so text keeps a
 // ratio of at least 4.5 : 1 whichever accent and whichever theme is in use.
 
 type accentDef struct {
@@ -54,11 +53,21 @@ func accentByID(id string) accentDef {
 			return d
 		}
 	}
+	for _, d := range pluginAccents {
+		if d.ID == id {
+			return d
+		}
+	}
 	return accentDefs[0]
 }
 
 func validAccent(id string) bool {
 	for _, d := range accentDefs {
+		if d.ID == id {
+			return true
+		}
+	}
+	for _, d := range pluginAccents {
 		if d.ID == id {
 			return true
 		}

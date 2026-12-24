@@ -2,6 +2,7 @@ package app
 
 import (
 	"image"
+	"strings"
 	"time"
 
 	"forge/gfx"
@@ -21,6 +22,11 @@ func (a *App) theme() *Theme {
 
 // baseTheme is the dark or the light theme, as the settings and Windows say.
 func (a *App) baseTheme() *Theme {
+	if strings.HasPrefix(a.S.Theme, pluginThemePrefix) {
+		if t := a.pluginThemeBase(a.S.Theme); t != nil {
+			return t
+		}
+	}
 	switch a.S.Theme {
 	case "dark":
 		return a.darkTh
@@ -61,16 +67,6 @@ func (a *App) Frame(c *gfx.Canvas, in *Input, draw bool) (time.Duration, Cursor)
 	a.syncStarted()
 	orig := in // the real input: the intro hides it from the app, but the window buttons keep working
 	phase := a.splashStep(in)
-	if phase == splashFading && !a.launchDone {
-		// the splash is about to hand over to the start screen: it does so through a loading screen, which is already
-		// there under the fading picture
-		a.launchDone = true
-		// with a model already open (Forge was closed with work in it) the same loading screen hands over to Home, unless
-		// a file was passed to Forge, which has its own loading screen
-		if a.S.Accepted && a.scr == ScrHome && (!a.S.Started || len(a.splash.files) == 0) {
-			a.beginLoad(loadLaunch, "")
-		}
-	}
 	if phase != splashOff {
 		// while the intro plays the app gets no input (a click skips the intro instead)
 		in = &Input{MX: -1, MY: -1, Now: in.Now}
@@ -90,7 +86,7 @@ func (a *App) Frame(c *gfx.Canvas, in *Input, draw bool) (time.Duration, Cursor)
 		u.endFrame()
 		return u.wake, CursorArrow
 	}
-	modal := a.dlg != nil || a.busy != "" || a.menuOpen || a.wmOpen || a.hpop != "" || a.hlOpen || a.palOpen || a.ksOpen || a.start.loading || a.expChoose || a.tt.open || a.tt.rec || !a.crash.fire.IsZero()
+	modal := a.dlg != nil || a.busy != "" || a.menuOpen || a.wmOpen || a.hpop != "" || a.hlOpen || a.pf.open || a.pic.open || a.kd.open || a.palOpen || a.ksOpen || a.start.loading || a.agreeOpen() || a.expChoose || a.tt.open || a.tt.rec || !a.crash.fire.IsZero()
 	if modal && !a.wasModal {
 		a.toast = nil // a message from before must not sit over the buttons of the window that just opened
 	}
@@ -100,7 +96,7 @@ func (a *App) Frame(c *gfx.Canvas, in *Input, draw bool) (time.Duration, Cursor)
 	under := a.toast != nil && a.toastBox[2] > 0 && in.MX >= a.toastBox[0] && in.MX < a.toastBox[0]+a.toastBox[2] &&
 		in.MY >= a.toastBox[1] && in.MY < a.toastBox[1]+a.toastBox[3]
 	u.beginFrame(c, in, modal || under)
-	if a.scr != ScrWelcome && !a.isInfo() && !modal && u.focus == "" {
+	if !a.isInfo() && !modal && u.focus == "" {
 		a.historyKeys(in)
 	}
 	a.paletteKeys(in, modal)
@@ -115,8 +111,8 @@ func (a *App) Frame(c *gfx.Canvas, in *Input, draw bool) (time.Duration, Cursor)
 	}
 
 	// A file handed to Forge (dropped, opened from Explorer, or passed to a window that was already open) waits here until
-	// Forge can take it: after the Welcome steps and while no loading screen or window is up. Opening it at once would
-	// lose it behind the launch loading screen, and the app would open with nothing imported.
+	// Forge can take it: once the agreement card is answered and while no loading screen or window is up. Opening it at once would
+	// lose it behind the start-up screen or the card, and the app would open with nothing imported.
 	if len(in.Files) > 0 {
 		a.pendingFiles = append(a.pendingFiles, in.Files...)
 		in.Files = nil
@@ -132,18 +128,9 @@ func (a *App) Frame(c *gfx.Canvas, in *Input, draw bool) (time.Duration, Cursor)
 	}
 
 	a.ttBefore(in)
-	if a.scr == ScrWelcome {
-		a.drawWelcome(W, H)
-		if a.scr == ScrWelcome { // (when the steps just finished, the shell has drawn its own bar)
-			a.drawBareBar(W)
-		}
-	} else {
-		a.drawShell(W, H)
-		a.drawDecoExit(W, H)
-	}
+	a.drawShell(W, H)
 	a.drawReveal() // an unfinished circle (theme, accent, the hand-over to Home) paints the old look outside itself
 	a.revCapture() // the picture the next change of theme or accent starts from
-	a.afterSetupTick()
 	a.drawOverlays(W, H)
 	a.noteScreen()
 	a.tipNote()
@@ -175,12 +162,14 @@ func (a *App) go_(s Screen) {
 	if s == a.scr {
 		return
 	}
-	if !a.S.Started && a.S.Accepted && s != ScrHome { // the editors open once there is a model to work on
+	if !a.S.Started && s != ScrHome { // the editors open once there is a model to work on
 		return
 	}
 	a.UI.focus = ""
-	a.back = a.back[:0] // choosing a screen from the tabs starts over: Go back no longer leads to where Help was opened
-	a.fxRequest(a.scr, s)
+	a.back = a.back[:0]                        // choosing a screen from the tabs starts over: Go back no longer leads to where Help was opened
+	if !(isModeling(a.scr) && isModeling(s)) { // between Vertices and Faces there is nothing to slide
+		a.fxRequest(a.scr, s)
+	}
 	if s == ScrExport {
 		a.exp.refreshOffsets(a.M)
 		a.exp.fitOnOpen = true
@@ -219,7 +208,7 @@ func (a *App) startInfoLoading(s Screen) {
 	case ScrPrivacy, ScrTerms, ScrNotices:
 		d = 1100 * time.Millisecond // the long documents
 	}
-	a.infoLabel = map[Screen]string{ScrManual: "Manual Book", ScrChanges: "Change Logs", ScrAbout: "About Us", ScrPrivacy: "Privacy Policy", ScrTerms: "Terms of Use", ScrNotices: "Open-Source Notices", ScrCrash: "Crash Reports", ScrFormats: "File Formats", ScrLicense: "License & Branding"}[s]
+	a.infoLabel = map[Screen]string{ScrManual: "Manual Book", ScrChanges: "Change Logs", ScrAbout: "About Us", ScrPrivacy: "Privacy Policy", ScrTerms: "Terms of Use", ScrNotices: "Open-Source Notices", ScrCrash: "Crash Reports", ScrFormats: "File Formats", ScrLicense: "License & Branding", ScrPlugins: "Plugins"}[s]
 	a.infoUntil = a.UI.In.Now.Add(d)
 }
 
@@ -319,6 +308,9 @@ func (a *App) drawOverlays(W, H float32) {
 	a.popTick("wm", a.wmOpen)
 	a.popTick("hpop", a.hpop != "")
 	a.popTick("health", a.hlOpen)
+	a.popTick("preflight", a.pf.open)
+	a.popTick("pic", a.pic.open)
+	a.popTick("kind", a.kd.open)
 	a.popTick("pal", a.palOpen)
 	a.popTick("shortcuts", a.ksOpen)
 	a.popTick("choose", a.expChoose)
@@ -328,11 +320,15 @@ func (a *App) drawOverlays(W, H float32) {
 	a.drawWatermark(W, H)
 	a.drawHomePop(W, H)
 	a.drawHealth(W, H)
+	a.drawPreflight(W, H)
+	a.drawPicWindow(W, H)
+	a.drawKindWindow(W, H)
 	a.drawPalette(W, H)
 	a.drawShortcuts(W, H)
 	a.drawExportChooser(W, H)
 	a.drawTurntable(W, H)
 	a.drawCrashFire(W, H)
+	a.drawAgreement(W, H)
 
 	// dialog / busy
 	if dlgOpen {
@@ -433,6 +429,7 @@ func (a *App) drawOverlays(W, H float32) {
 	a.drawPopClosing("hpop", W, H)
 	a.drawPopClosing("choose", W, H)
 	a.drawPopClosing("dlg", W, H)
+	a.drawPopClosing("agree", W, H)
 	a.drawPopClosing("health", W, H)
 	a.drawPopClosing("pal", W, H)
 	a.drawPopClosing("shortcuts", W, H)

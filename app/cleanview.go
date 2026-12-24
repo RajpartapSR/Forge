@@ -13,9 +13,13 @@ import (
 
 // viewLook is the look of the viewports, shared by the Vertices, Faces and Paint screens.
 type viewLook struct {
-	clean bool
-	tt    ttView // set while a turntable is being recorded (turntable.go)
-	still bool   // transition animations are off: the camera jumps instead of gliding
+	clean    bool
+	noVerts  bool   // the vertex dots are not drawn (and cannot be picked); the edges and faces stay
+	noLinks  bool   // the Links panel hides the link lines
+	noGuides bool   // the Guides panel hides the guide frames
+	guideSel int    // the guide the Guides panel has selected (drawn heavier)
+	tt       ttView // set while a turntable is being recorded (turntable.go)
+	still    bool   // transition animations are off: the camera jumps instead of gliding
 }
 
 func (cv *canvasView) cleanOn() bool { return cv.look != nil && cv.look.clean }
@@ -35,6 +39,33 @@ func (a *App) setClean(on bool) {
 	a.tris.build, a.tris.nPicked = false, 0
 	if on {
 		a.showToast("Clean View on. Press C to bring the tools back.", "Show Tools", func() { a.setClean(false) })
+	}
+}
+
+// vertsHidden says that the vertex dots are hidden now. The Faces screen still shows them while a face is being built,
+// because the three corners are picked on them.
+func (a *App) vertsHidden() bool { return a.look.noVerts }
+
+// toggleVerts shows or hides the vertex dots (Hide Vertices).
+func (a *App) toggleVerts() {
+	a.look.noVerts = !a.look.noVerts
+	if a.look.noVerts {
+		a.nodes.clear() // nothing can be picked while the dots are gone
+		for _, cv := range []*canvasView{a.nodes.canvasView, a.tris.canvasView} {
+			cv.pressing, cv.nodeDrag, cv.boxing = false, false, false
+		}
+		a.nodes.place = false
+	}
+}
+
+// vertsButton puts the Hide Vertices switch in an editor header.
+func (a *App) vertsButton(hb *hbar, pre string) {
+	label, icon := "Hide Vertices", IconDots
+	if a.look.noVerts {
+		label, icon = "Show Vertices", IconDotsOff
+	}
+	if hb.button(pre+"-verts", label, icon, a.look.noVerts, true) {
+		a.toggleVerts()
 	}
 }
 

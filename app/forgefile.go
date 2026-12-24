@@ -20,7 +20,7 @@ import (
 var filtForge = []Filter{{Name: "Forge project", Exts: []string{"forge"}}}
 
 // the files of a session, in the order they are packed
-var sessionFiles = []string{"state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin", "parts.txt", "references.txt", "reference-top.png", "reference-front.png", "reference-side.png"}
+var sessionFiles = []string{"state.bin", "uvs.bin", "textures.bin", "snapshots.bin", "anim.bin", "links.json", "guides.json", "kind.txt", "parts.txt", "references.txt", "reference-top.png", "reference-front.png", "reference-side.png"}
 
 // ---------------------------------------------------------------- saving
 
@@ -41,6 +41,7 @@ func (a *App) exportProject() {
 		p += core.ProjectExt
 	}
 	a.rememberDir(p)
+	savedAt := a.M.Rev()
 	a.partsSave()
 	a.refsSave()
 	dir := a.dataDir
@@ -66,6 +67,7 @@ func (a *App) exportProject() {
 				a.showToast("Could not save "+filepath.Base(p)+".", "", nil)
 				return
 			}
+			a.projRev, a.projName = savedAt, filepath.Base(p)
 			a.rememberRecent(p, n, t, true)
 			a.Host.Notify("Project saved", "Saved as "+filepath.Base(p)+"\n"+p, p)
 			a.showToast("Project saved: "+filepath.Base(p)+". It keeps the model, pictures, snapshots and reference pictures.", "Show in folder", func() { a.Host.RevealFile(p) })
@@ -186,6 +188,7 @@ func (a *App) applyProject(path string, op *openedProject) {
 	if a.M.HasTextures() {
 		msg += ", with its textures"
 	}
+	a.projName = filepath.Base(path)
 	a.showToast(msg+".", "", nil)
 }
 

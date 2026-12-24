@@ -73,25 +73,40 @@ func (a *App) dropSavedSession() {
 func (a *App) wipeSession(keepUndo bool) {
 	a.M.ClearAll()
 	a.M.ClearSnapshots()
+	if !keepUndo {
+		a.M.SetKind("")
+		a.M.ClearGuides() // a new model starts with no guides; Delete All keeps the frame you were building in
+		a.gd = guideUI{selID: -1}
+		a.M.SetClip(nil) // and no recorded animation or pins
+		a.drapeDrop()
+	}
 	a.stopCompare()
 	if !keepUndo {
 		a.M.ClearHistory()
 	}
 	a.savedRev, a.seenRev = a.M.Rev(), a.M.Rev()
+	a.projRev, a.projName = a.M.Rev(), ""
 	a.nodes.reset()
 	a.tris.reset()
 	a.p3.fit = true
 	a.nodes.hide.clear()
 	a.exp.refreshOffsets(a.M)
 	a.dropSavedSession()
+	if keepUndo {
+		core.SaveGuides(a.dataDir, a.M)
+		core.SaveKind(a.dataDir, a.M)
+		core.SaveModelAnim(a.dataDir, a.M)
+	}
 }
 
 // restoreSession brings the saved session back into the editors.
 func (a *App) restoreSession() {
 	core.LoadState(a.dataDir, a.M)
+	a.drapeDrop()
 	a.partsLoad()
 	a.refsLoad()
 	a.savedRev, a.seenRev = a.M.Rev(), a.M.Rev()
+	a.projRev, a.projName = a.M.Rev(), ""
 	a.texs.sel = 0
 	a.nodes.reset()
 	a.tris.reset()

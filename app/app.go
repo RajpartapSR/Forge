@@ -18,8 +18,7 @@ import (
 type Screen int
 
 const (
-	ScrWelcome Screen = iota
-	ScrHome
+	ScrHome Screen = iota
 	ScrNodes
 	ScrTris
 	ScrUV
@@ -34,6 +33,7 @@ const (
 	ScrCrash
 	ScrFormats
 	ScrLicense
+	ScrPlugins
 )
 
 // Settings are the few things remembered between runs.
@@ -57,6 +57,8 @@ type Settings struct {
 	Recent                []RecentEntry       // the remembered files, newest first
 	Held                  []RecentEntry       // files of the model that is open now: they join Recent once that model is discarded
 	FxLine                bool                // the line along the top edge during screen changes (off until chosen)
+	PluginsOff            map[string]bool     // plugins that are switched off (plugins.go); a new data plugin starts on
+	PluginsApproved       map[string]string   // program plugins the user approved: plugin id -> hash of its files (pluginprog.go)
 }
 
 // App is the whole program: model, screens and overlays.
@@ -95,13 +97,9 @@ type App struct {
 	loaderShown    bool                 // a page loader was drawn this frame (screenfx.go)
 	fx             screenFx             // the transition between screens (screenfx.go)
 	pops           map[string]*popState // the motion of each popup (popfx.go)
-	launchDone     bool                 // the loading screen after the splash has been decided (frame.go)
-	pv             homePicture          // the small copy of Home on the setup's look page
 	hv             homeView             // the picture of the open model on Home (homemodel.go)
 	rcView         image.Rectangle      // the part of the screen the Recent Models cards scroll in (only inside it do they react to the pointer)
-	rev            revealState          // the circle that opens one look out of another (setupparts.go)
-	afterSetup     string               // what the last setup page asked for, started once Home is in place
-	measuring      bool                 // a setup page is being measured (nothing is drawn, no timers run)
+	rev            revealState          // the circle that opens one look out of another (reveal.go)
 	expChoose      bool                 // the Export Model file-type chooser is showing (exportchoose.go)
 	toastBox       [4]float32           // where the message was drawn last frame: x, y, width, height (frame.go)
 	wasModal       bool                 // a window was open on the previous frame (frame.go)
@@ -109,19 +107,25 @@ type App struct {
 	wmOpen         bool                 // the watermark popup is showing (watermark.go)
 	palOpen        bool                 // the command palette is showing (palette.go)
 	pal            palette
-	hlOpen         bool          // the Mesh Health popup is showing (health.go)
-	hl             core.Health   // the last check the popup made
-	hlRev          uint64        // the model revision that check was made at
-	start          startState    // the Create / Import start screen of Home (start.go)
-	sess           sessInfo      // the session Continue would bring back (session.go)
-	hpop           string        // the Home popup that is open: "look", "help", "contact" or "recent" (homenew.go)
-	crash          crashState    // the crash recorder and the Crash Reports page (crash.go, crashui.go)
-	tip            screenWatch   // the screen of the last frame (tips.go)
-	homeHeroBottom float32       // where the hero card of Home ends, from the top of the page (shell.go draws the reveal below it)
-	tin            toolInputs    // the numbers typed into the tool boxes
-	sym            core.Symmetry // live symmetry (symmetry.go)
-	snap           snapState     // snapshots (snapshots.go)
-	quad           bool          // Quad View: the Vertices editor shows four panes (quadview.go)
+	hlOpen         bool           // the Mesh Health popup is showing (health.go)
+	lk             linkUI         // the Links panel (linksui.go)
+	gd             guideUI        // the Guides panel (guidesui.go)
+	kd             kindState      // the Model Kind window (kindui.go)
+	cl             clothUI        // the Cloth panel (clothui.go)
+	pf             preflightState // the Preflight window (preflightui.go)
+	pic            picState       // the Mesh from Picture window (picmeshui.go)
+	hl             core.Health    // the last check the popup made
+	hlRev          uint64         // the model revision that check was made at
+	start          startState     // the Create / Import start screen of Home (start.go)
+	sess           sessInfo       // the session Continue would bring back (session.go)
+	hpop           string         // the Home popup that is open: "look", "help", "contact" or "recent" (homenew.go)
+	crash          crashState     // the crash recorder and the Crash Reports page (crash.go, crashui.go)
+	tip            screenWatch    // the screen of the last frame (tips.go)
+	homeHeroBottom float32        // where the hero card of Home ends, from the top of the page (shell.go draws the reveal below it)
+	tin            toolInputs     // the numbers typed into the tool boxes
+	sym            core.Symmetry  // live symmetry (symmetry.go)
+	snap           snapState      // snapshots (snapshots.go)
+	quad           bool           // Quad View: the Vertices editor shows four panes (quadview.go)
 	quadMax        bool
 	quadAct        int
 	quadPanes      [4]*canvasView
@@ -139,6 +143,7 @@ type App struct {
 	refsSaved      string      // what references.txt holds now
 	toolMemo       toolInfoKey // the last "Applies to" and "Size" lines (tools.go)
 	mb             *mbook      // the Manual Book reader (manual.go)
+	plug           plugState   // the plugins that were loaded (plugins.go)
 	selFrom        Screen      // the editor whose selection the tools use (Vertices or Faces)
 	view           int         // 0 Top, 1 Front, 2 Side, 3 Orbit: shared by the Vertices and Faces editors
 	Host           Host
@@ -149,17 +154,18 @@ type App struct {
 	Scale          float32
 	Version        string
 
-	scr     Screen
-	back    []Screen // pages to return to, most recent last
-	nodes   *nodesEditor
-	tris    *trisEditor
-	uv      *uvEditor
-	p3      *paint3D       // painting on the model (paint3d.go)
-	look    *viewLook      // how the viewports look: Clean View (cleanview.go)
-	sideCur map[string]int // the entry each side list last scrolled to follow
-	exp     *exportScreen
-	welcome welcomeState
-	deco    decoState // the moving corner shapes of the setup pages (setupui.go)
+	scr      Screen
+	modelScr Screen // Vertices or Faces: the one the Modeling tab leads to
+	modePend bool   // a switch between Vertices and Faces waits for the end of the frame
+	modeTo   Screen
+	back     []Screen // pages to return to, most recent last
+	nodes    *nodesEditor
+	tris     *trisEditor
+	uv       *uvEditor
+	p3       *paint3D       // painting on the model (paint3d.go)
+	look     *viewLook      // how the viewports look: Clean View (cleanview.go)
+	sideCur  map[string]int // the entry each side list last scrolled to follow
+	exp      *exportScreen
 
 	themes map[themeKey]*Theme // the themes built for each accent (accent.go)
 	now    time.Time           // the time of the frame being drawn
@@ -183,6 +189,8 @@ type App struct {
 
 	dataDir           string
 	savedRev, seenRev uint64
+	projRev           uint64 // the model's revision when it was last saved as a project, or opened
+	projName          string // the name of that project (empty until there is one)
 	changedAt         time.Time
 
 	dark            bool
@@ -200,7 +208,9 @@ func New(h Host, assets *Assets) *App {
 	a.UI = NewUI(assets, a.darkTh)
 	a.UI.Host = h
 	a.dataDir = h.DataDir()
+	a.loadPlugins()
 	a.loadSettings()
+	a.pluginSettle()
 	a.crashStart()
 	a.peekSession() // Forge opens on a new session; the last one waits for "Continue where you left off"
 	a.savedRev = a.M.Rev()
@@ -223,11 +233,7 @@ func New(h Host, assets *Assets) *App {
 	a.exp = newExportScreen()
 	a.exp.useParent(a.S.Parent, a.S.ParentIDs)
 	a.exp.useNames(a.S.NodePrefix, a.S.TriPrefix)
-	if a.S.Accepted {
-		a.scr = ScrHome
-	} else {
-		a.scr = ScrWelcome
-	}
+	a.scr = ScrHome
 	return a
 }
 
@@ -305,6 +311,9 @@ func (a *App) loadSettings() {
 				e.Nodes, _ = strconv.Atoi(f[1])
 				e.Tris, _ = strconv.Atoi(f[2])
 				e.Thumb, e.Path = f[3], f[4]
+				if i := strings.LastIndex(e.Path, "|"); i >= 0 { // a label after the path
+					e.Path, e.Kind = e.Path[:i], core.CleanKind(e.Path[i+1:])
+				}
 				if sec > 0 {
 					e.At = time.Unix(sec, 0)
 				}
@@ -321,12 +330,21 @@ func (a *App) loadSettings() {
 			}
 		case "fxline":
 			a.S.FxLine = v == "1"
+		case "pluginok":
+			a.parsePluginApproved(v)
+		case "pluginoff":
+			if v != "" && len(v) <= 48 {
+				if a.S.PluginsOff == nil {
+					a.S.PluginsOff = map[string]bool{}
+				}
+				a.S.PluginsOff[v] = true
+			}
 		case "accent":
 			if validAccent(v) {
 				a.S.Accent = v
 			}
 		case "theme":
-			if v == "dark" || v == "light" || v == "auto" {
+			if v == "dark" || v == "light" || v == "auto" || a.pluginThemeKnown(v) {
 				a.S.Theme = v
 			}
 		}
@@ -352,6 +370,7 @@ func (a *App) saveSettings() {
 		}
 	}
 	rec += "recentmode=" + a.S.RecentMode + "\n"
+	rec += a.pluginPluginsOffLines() + a.pluginApprovedLines()
 	if a.S.PropsRail {
 		rec += "propsrail=1\n"
 	}
@@ -359,10 +378,10 @@ func (a *App) saveSettings() {
 		rec += "propsw=" + strconv.FormatFloat(float64(a.S.PropsW), 'f', 0, 32) + "\n"
 	}
 	for _, e := range a.S.Recent {
-		rec += "recent=" + strconv.FormatInt(e.At.Unix(), 10) + "|" + itoa(e.Nodes) + "|" + itoa(e.Tris) + "|" + one(e.Thumb) + "|" + one(e.Path) + "\n"
+		rec += "recent=" + strconv.FormatInt(e.At.Unix(), 10) + "|" + itoa(e.Nodes) + "|" + itoa(e.Tris) + "|" + one(e.Thumb) + "|" + one(e.Path) + kindTail(e.Kind) + "\n"
 	}
 	for _, e := range a.S.Held {
-		rec += "recentheld=" + strconv.FormatInt(e.At.Unix(), 10) + "|" + itoa(e.Nodes) + "|" + itoa(e.Tris) + "|" + one(e.Thumb) + "|" + one(e.Path) + "\n"
+		rec += "recentheld=" + strconv.FormatInt(e.At.Unix(), 10) + "|" + itoa(e.Nodes) + "|" + itoa(e.Tris) + "|" + one(e.Thumb) + "|" + one(e.Path) + kindTail(e.Kind) + "\n"
 	}
 	core.WriteFileSafe(a.settingsPath(), []byte(rec+"accepted="+acc+"\nstarted="+st+"\nlastscr="+one(a.S.LastScr)+"\nlastdir="+one(a.S.LastDir)+"\ntheme="+one(a.S.Theme)+"\naccent="+one(a.S.Accent)+"\nparent="+one(a.S.Parent)+"\nparentids="+one(a.S.ParentIDs)+"\nnodeprefix="+one(a.S.NodePrefix)+"\ntriprefix="+one(a.S.TriPrefix)+"\nwmon="+b01(a.S.Mark.On)+"\nwmname="+core.CleanMarkName(a.S.Mark.Name)+"\nwmforge="+b01(a.S.Mark.Forge)+"\nwmbottom="+b01(a.S.Mark.Bottom)+"\nanim="+b01(!a.S.NoAnim)+"\nfxline="+b01(a.S.FxLine)+"\n"))
 }

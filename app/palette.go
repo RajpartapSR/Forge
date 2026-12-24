@@ -36,7 +36,7 @@ const palRows = 8
 
 // OpenPalette shows the command palette.
 func (a *App) OpenPalette() {
-	if !a.S.Accepted || a.scr == ScrWelcome {
+	if !a.S.Accepted {
 		return
 	}
 	a.palOpen = true
@@ -84,7 +84,7 @@ func splitHint(label string) (string, string) {
 // that work without one (the UI choices are always there, though the UI menu itself shows on the viewport screens).
 func (a *App) paletteMenus() []menuDef {
 	all := a.allMenus()
-	if a.ready() || !a.S.Accepted {
+	if a.ready() {
 		return all
 	}
 	var keep []menuDef
@@ -104,7 +104,7 @@ func (a *App) buildCommands() []palCmd {
 	}
 	for _, d := range a.paletteMenus() {
 		for _, it := range d.items {
-			if it.sep || it.label == "Command Palette   Ctrl+K" {
+			if it.sep || it.key == "plugins" || it.label == "Command Palette   Ctrl+K" {
 				continue
 			}
 			label, hint := splitHint(it.label)
@@ -129,6 +129,13 @@ func (a *App) buildCommands() []palCmd {
 		for _, k := range core.PrimitiveNames {
 			k := k
 			add("Add "+strings.ToUpper(k[:1])+k[1:], "Add", "", IconAdd, func() { a.toolAdd(k) })
+		}
+		for _, s := range a.pluginShapes() {
+			s := s
+			add("Add "+s.shape.Name, s.plugin, "", IconAdd, func() { a.toolAddShape(s.shape) })
+		}
+		for _, c := range a.pluginCommands() {
+			add(c.label, c.plugin, "", IconLayers, c.run)
 		}
 		xyz := []string{"X", "Y", "Z"}
 		for i, l := range xyz {

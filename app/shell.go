@@ -24,6 +24,7 @@ type menuItem struct {
 	act    func()
 	sep    bool
 	danger bool
+	closes bool // a choice in a list that closes the menu when it is used (plugin commands)
 
 	// an item that opens a short list of choices below it when clicked (the UI menu)
 	key    string
@@ -40,9 +41,6 @@ type menuDef struct {
 
 func (a *App) menuDefs() []menuDef {
 	all := a.allMenus()
-	if !a.S.Accepted {
-		return all
-	}
 	// The UI menu belongs to the viewport screens: Home has the same choices in its Look & Feel card. Before the first
 	// model exists File, Edit and Mesh have nothing to act on either, so only Help is shown.
 	var keep []menuDef
@@ -119,6 +117,7 @@ func (a *App) allMenus() []menuDef {
 			{label: "Frame All", icon: IconFrame, act: a.frameAll},
 			{label: "Frame Selected", icon: IconFrame, act: a.frameSelected},
 			{label: "Mesh Health", icon: IconShield, act: a.OpenHealth},
+			{label: "Preflight", icon: IconDoc, act: a.OpenPreflight},
 			{label: "Symmetry", icon: IconSwap, key: "sym", value: func() string { return map[bool]string{true: "On", false: "Off"}[a.sym.On] },
 				sub: []menuItem{
 					{label: "On", key: "on", check: func() bool { return a.sym.On }, act: func() { a.SetSymmetry(true) }},
@@ -128,6 +127,9 @@ func (a *App) allMenus() []menuDef {
 			{label: "Split Edge", icon: IconTri, act: a.toolSplitEdge},
 			{label: "Fill Holes", icon: IconTri, act: a.toolFillHoles},
 			{label: "Clean View" + a.keyHint("clean"), icon: IconEye, act: a.toggleClean},
+			{label: "Plugins", icon: IconLayers, key: "plugins", value: a.pluginMenuValue, sub: a.pluginMenuItems()},
+			{label: "Mesh from Picture...", icon: IconImage, act: a.pickPictureMesh},
+			{label: "Model Kind", icon: IconLayers, act: a.OpenKind},
 			{sep: true},
 			{label: "Flip X / Y", icon: IconSwap, act: func() { a.flipAxes(0, 1, "X and Y") }},
 			{label: "Flip X / Z", icon: IconSwap, act: func() { a.flipAxes(0, 2, "X and Z") }},
@@ -139,6 +141,7 @@ func (a *App) allMenus() []menuDef {
 		{"Help", []menuItem{
 			{label: "Manual Book", icon: IconHelp, act: func() { a.openInfo(ScrManual) }},
 			{label: "File Formats", icon: IconLayers, act: func() { a.openInfo(ScrFormats) }},
+			{label: "Plugins", icon: IconLayers, act: func() { a.openInfo(ScrPlugins) }},
 			{label: "Change Logs", icon: IconHistory, act: func() { a.openInfo(ScrChanges) }},
 			{label: "Crash Reports", icon: IconWarning, act: func() { a.openInfo(ScrCrash) }},
 			{label: "About Us", icon: IconInfo, act: func() { a.openInfo(ScrAbout) }},
@@ -160,7 +163,8 @@ func (a *App) uiMenuItems() []menuItem {
 		th = append(th, menuItem{label: t.label, key: t.key,
 			check: func() bool { return a.S.Theme == t.key }, act: func() { a.SetThemeMode(t.key) }})
 	}
-	for _, d := range accentDefs {
+	th = append(th, a.pluginThemeChoices()...)
+	for _, d := range append(append([]accentDef{}, accentDefs...), pluginAccents...) {
 		d := d
 		ac = append(ac, menuItem{label: d.Name, key: d.ID, accent: d.ID,
 			check: func() bool { return a.S.Accent == d.ID }, act: func() { a.SetAccent(d.ID) }})
@@ -259,6 +263,8 @@ type hbar struct {
 	dry     bool // measuring only: nothing is drawn and no button reports a click
 	row     int  // the row being laid out (0 is the first)
 	pendSep bool // a separator waits until the next button shows whether it starts a new row
+	seg     bool // the buttons being laid out are choices in one capsule (segBegin to segEnd)
+	icons   bool // the capsule holds icon-only buttons (segIcons)
 	sepX    float32
 }
 
@@ -362,10 +368,60 @@ func (hb *hbar) fitLabels(labels ...string) bool {
 	return hb.cx+need <= hb.x+hb.w-u.dp(6)
 }
 
+// segBegin starts a set of choices (the views, the display modes) that share one capsule: the buttons after it sit
+// flush against each other, with the chosen one filled in the accent color, until segEnd. The labels are those of the
+// buttons, so the capsule is as wide as they are and the set is never split across two rows.
+func (hb *hbar) segBegin(labels ...string) { hb.segLabels(nil, labels) }
+
+// segBeginIcon is segBegin for buttons that have an icon beside the label.
+func (hb *hbar) segBeginIcon(labels ...string) { hb.segLabels(IconAdd, labels) }
+
+// segIcons starts a capsule of n buttons that show only their icon (the name is the tooltip), like the tool toggles
+// of a 3D editor.
+func (hb *hbar) segIcons(n int) {
+	hb.icons = true
+	hb.segStart(float32(n) * hb.btnW("", IconAdd))
+}
+
+func (hb *hbar) segLabels(ic *gfx.Icon, labels []string) {
+	total := float32(0)
+	for _, l := range labels {
+		total += hb.btnW(l, ic)
+	}
+	hb.segStart(total)
+}
+
+func (hb *hbar) segStart(total float32) {
+	u, th := hb.u, hb.u.Th
+	hb.keep(total + u.dp(5))
+	hb.seg = true
+	if hb.dry {
+		return
+	}
+	y := hb.y + float32(hb.row)*u.dp(headerH) + u.dp(3)
+	h := u.dp(headerH) - u.dp(6)
+	if hb.pendSep {
+		hh := u.dp(headerH)
+		u.C.FillRectF(hb.sepX, hb.y+float32(hb.row)*hh+u.dp(5), 1, hh-u.dp(10), th.Seam)
+		hb.pendSep = false
+	}
+	u.C.FillRoundRect(hb.cx, y, total, h, u.dp(5), th.Seam)
+	u.C.FillRoundRect(hb.cx+1, y+1, total-2, h-2, u.dp(4), th.Row.Mix(th.Header, 0.6))
+}
+
+// segEnd ends the set started by segBegin.
+func (hb *hbar) segEnd() {
+	hb.seg, hb.icons = false, false
+	hb.cx += hb.u.dp(5)
+}
+
 // button draws a header button; active buttons are shown pressed in (toggles).
 // btnW is how wide a header button is.
 func (hb *hbar) btnW(label string, ic *gfx.Icon) float32 {
 	u := hb.u
+	if hb.icons {
+		return u.dp(30)
+	}
 	f := u.F(5, 12.5)
 	w := u.dp(14)
 	if ic != nil {
@@ -396,7 +452,7 @@ func (hb *hbar) button(id, label string, ic *gfx.Icon, active, enabled bool) boo
 	h := u.dp(headerH) - u.dp(6)
 	f := u.F(5, 12.5)
 	is := u.dp(15)
-	showLabel := !hb.compact || ic == nil
+	showLabel := (!hb.compact || ic == nil) && !hb.icons
 	w := hb.btnW(label, ic)
 	if hb.cx+w > hb.x+hb.w-u.dp(4) && hb.cx > hb.rowStart()+1 { // no room left: continue on the next row
 		hb.row++
@@ -411,27 +467,42 @@ func (hb *hbar) button(id, label string, ic *gfx.Icon, active, enabled bool) boo
 		hb.pendSep = false
 	}
 	if hb.dry {
-		hb.cx += w + u.dp(5)
+		hb.cx += w
+		if !hb.seg {
+			hb.cx += u.dp(5)
+		}
 		return false
 	}
 	y := hb.y + float32(hb.row)*u.dp(headerH) + u.dp(3)
 	hover, down, clicked := u.behave(id, hb.cx, y, w, h, enabled)
-	bg, fg := th.Row.Mix(th.Header, 0.45), th.Text
+	// flat tools: nothing behind them at rest, a quiet fill under the pointer, the accent color for what is switched on
+	var bg gfx.Color
+	fg := th.Body
+	rest := true
 	switch {
 	case !enabled:
-		bg, fg = th.Row.Mix(th.Header, 0.75), th.Muted.WithAlpha(0xa0)
+		fg = th.Muted.WithAlpha(0xa0)
 	case active:
-		bg, fg = th.Accent, th.OnAccent
+		bg, fg, rest = th.Accent, th.OnAccent, false
 		if hover {
 			bg = th.Accent.Mix(gfx.RGB(0xffffff), 0.12)
 		}
 	case down:
-		bg, fg = th.Accent, th.OnAccent
+		bg, fg, rest = th.Accent, th.OnAccent, false
 	case hover:
-		bg = th.Row
+		bg, fg, rest = th.Row, th.Text, false
 	}
-	u.C.FillRoundRect(hb.cx, y, w, h, u.dp(4), bg)
+	if !rest {
+		if hb.seg {
+			u.C.FillRoundRect(hb.cx+1, y+1, w-2, h-2, u.dp(4), bg)
+		} else {
+			u.C.FillRoundRect(hb.cx, y, w, h, u.dp(4), bg)
+		}
+	}
 	tx := hb.cx + u.dp(7)
+	if hb.icons {
+		tx = hb.cx + (w-is)/2
+	}
 	if ic != nil {
 		u.C.DrawIcon(ic, tx, y+(h-is)/2, is, fg)
 		tx += is + u.dp(6)
@@ -442,7 +513,10 @@ func (hb *hbar) button(id, label string, ic *gfx.Icon, active, enabled bool) boo
 	if hover && !showLabel {
 		u.Tooltip(label)
 	}
-	hb.cx += w + u.dp(5)
+	hb.cx += w
+	if !hb.seg {
+		hb.cx += u.dp(5)
+	}
 	return clicked
 }
 
@@ -453,6 +527,17 @@ type navItem struct {
 	label string
 	icon  *gfx.Icon
 }
+
+// tabItems are the workspace tabs of the title bar. Modeling holds Vertices and Faces, which are told apart by the
+// choice at the left of the editor header (modeSwitch); its tab leads to whichever of the two was open last.
+var tabItems = []navItem{
+	{ScrNodes, "Modeling", IconNodes},
+	{ScrUV, "UV", IconGrid},
+	{ScrPaint, "Paint", IconBrush},
+	{ScrExport, "Export", IconExport},
+}
+
+func isModeling(s Screen) bool { return s == ScrNodes || s == ScrTris }
 
 var navItems = []navItem{
 	{ScrHome, "Home", IconHome},
@@ -465,19 +550,19 @@ var navItems = []navItem{
 
 func (a *App) isInfo() bool {
 	switch a.scr {
-	case ScrManual, ScrChanges, ScrAbout, ScrPrivacy, ScrTerms, ScrNotices, ScrCrash, ScrFormats, ScrLicense:
+	case ScrManual, ScrChanges, ScrAbout, ScrPrivacy, ScrTerms, ScrNotices, ScrCrash, ScrFormats, ScrLicense, ScrPlugins:
 		return true
 	}
 	return false
 }
 
-var infoTitles = map[Screen]string{ScrManual: "Manual Book", ScrChanges: "Change Logs", ScrAbout: "About Us", ScrPrivacy: "Privacy Policy", ScrTerms: "Terms of Use", ScrNotices: "Open-Source Notices", ScrCrash: "Crash Reports", ScrFormats: "File Formats", ScrLicense: "License & Branding"}
+var infoTitles = map[Screen]string{ScrManual: "Manual Book", ScrChanges: "Change Logs", ScrAbout: "About Us", ScrPrivacy: "Privacy Policy", ScrTerms: "Terms of Use", ScrNotices: "Open-Source Notices", ScrCrash: "Crash Reports", ScrFormats: "File Formats", ScrLicense: "License & Branding", ScrPlugins: "Plugins"}
 
 func (a *App) drawShell(W, H float32) {
 	u, c, th := a.UI, a.UI.C, a.UI.Th
 	top := u.dp(topBarH)
 	stat := u.dp(statusBar)
-	if !a.S.Accepted || !a.ready() { // a page opened from the Welcome steps, or Home before the first model: nothing to count yet, so no status bar either
+	if !a.ready() { // Home before the first model: nothing to count yet, so no status bar either
 		stat = 0
 	}
 	gap := u.dp(seamGap)
@@ -512,6 +597,10 @@ func (a *App) drawShell(W, H float32) {
 		a.drawExport(cx, cy, cw, ch)
 	}
 	c.PopClip()
+	if a.modePend { // the choice in the editor header is carried out once the editor has finished drawing
+		a.modePend = false
+		a.go_(a.modeTo)
+	}
 
 	if stat > 0 {
 		a.drawStatusBar(0, H-stat, W, stat)
@@ -527,81 +616,118 @@ func (a *App) drawTopBar(W, top float32) {
 	if a.S.FxLine { // the dividing line is part of the Transition line setting: off, the bar runs into the page
 		c.FillRectF(0, top-1, W, 1, th.Seam)
 	}
-	a.drawTopBarContent(W, top, th.Text, false)
+	a.drawTopBarContent(W, top, th.Text)
 }
 
-// drawBareBar puts the mark, the name and the window buttons on a page that has no bar of its own (the Welcome
-// steps): they sit straight on the page color.
-func (a *App) drawBareBar(W float32) {
-	a.drawTopBarContent(W, a.UI.dp(topBarH), a.UI.Th.Text, true)
-}
-
-// drawSplashBar does the same over the opening film, whose colors change: the ink follows what is behind it. The
-// intro hides the app's input, so the bar is given the real one.
+// drawSplashBar draws just the window's buttons over the start-up screen. The screen hides the app's input, so the
+// buttons are given the real one.
 func (a *App) drawSplashBar(W float32, real *Input) {
-	u, c := a.UI, a.UI.C
+	u := a.UI
 	saved := u.In
 	u.In = real
 	defer func() { u.In = saved }()
-	ink := u.Th.Text
-	if !c.Skip {
-		var lum float64
-		n := 0
-		for _, x := range []int{int(u.dp(40)), c.Width() / 2, c.Width() - int(u.dp(60))} {
-			if x < 0 || x >= c.Width() {
-				continue
-			}
-			o := 2*c.Img.Stride + x*4
-			lum += relLuminance(gfx.Color{R: c.Img.Pix[o], G: c.Img.Pix[o+1], B: c.Img.Pix[o+2]})
-			n++
-		}
-		if n > 0 && lum/float64(n) < 0.35 {
-			ink = white
-		} else if n > 0 {
-			ink = gfx.RGB(0x1b1b1f)
-		}
-	}
-	a.drawTopBarContent(W, u.dp(topBarH), ink, true)
+	u.drawCaptionButtons(W, u.dp(topBarH), captionOpts{maxBtn: true, ink: u.Th.Text})
 }
 
-// drawTopBarContent draws what sits on the title bar, on whatever the bar is painted with. Before the Welcome
-// steps are done there is nothing to navigate to, so it holds only the mark, the name and the window buttons.
-func (a *App) drawTopBarContent(W, top float32, ink gfx.Color, bare bool) {
+// drawTopBarContent draws what sits on the title bar, on whatever the bar is painted with.
+//
+// Left to right: the mark and name, the menus, the workspace tabs (flat, the open one underlined in the accent color,
+// in groups), then at the right the model's name with a dot while it has changes the saved project lacks, the quick
+// actions (Undo, Redo, Save), the search field for the Command Palette and the window's buttons. As the window gets
+// narrower the bar gives things up in a fixed order: the model name, the search field's words, the tab names, the
+// mark's name, and last the quick actions.
+func (a *App) drawTopBarContent(W, top float32, ink gfx.Color) {
 	u, c, th := a.UI, a.UI.C, a.UI.Th
 	type tier struct {
-		name     bool
-		icons    bool
+		name     bool    // "Forge" beside the mark
+		icons    bool    // tabs show only their icon
 		mpad     float32 // space round a menu name
 		tab      float32 // width of an icon tab
 		narrowBt bool
+		model    bool // the model's name
+		search   int  // 0 none, 1 icon, 2 field
+		actions  bool // Undo, Redo, Save
 	}
-	tiers := []tier{{true, false, 20, 0, false}, {true, true, 20, 38, false}, {false, true, 16, 34, false}, {false, true, 12, 28, true}}
+	tiers := []tier{
+		{true, false, 16, 0, false, true, 2, true},
+		{true, false, 16, 0, false, false, 2, true},
+		{true, false, 16, 0, false, false, 1, true},
+		{true, true, 18, 38, false, false, 1, true},
+		{false, true, 16, 34, false, false, 1, true},
+		{false, true, 12, 28, true, false, 1, true},
+		{false, true, 12, 28, true, false, 0, false},
+	}
 	mf, tf := u.F(5, 13), u.F(5, 13)
 	defs := a.menuDefs()
-	if bare || !a.S.Accepted {
-		defs = nil
+	right := len(defs) > 0 && a.ready() // the model's name, the quick actions and the search
+	const (
+		actW    = 26 // one quick-action button
+		fieldW  = 140
+		iconW   = 28
+		nameMax = 150
+		divW    = 13
+	)
+	modelName := ""
+	if right {
+		modelName = a.barModelName()
 	}
-	measure := func(t tier) (need, menus, tabs float32) {
+	nameW := func() float32 {
+		w := u.F(5, 12.5).Width(modelName)
+		if w > u.dp(nameMax) {
+			w = u.dp(nameMax)
+		}
+		return w + u.dp(30) // the dot, the gap after it and the room inside the box
+	}
+	tabPad := float32(28)
+	groupGap := float32(8) // between the groups of tabs
+	tabW := func(t tier, it navItem) float32 {
+		if t.icons {
+			return u.dp(t.tab)
+		}
+		return tf.Width(it.label) + u.dp(tabPad)
+	}
+	// Home has no tab (the house button of the quick actions leads there); Vertices and Faces share the Modeling tab, and Export is a group of its own
+	startsGroup := func(i int) bool { return tabItems[i].scr == ScrExport }
+	measure := func(t tier) (need, tabs, rightW float32) {
 		brand := u.dp(10 + 18 + 8)
 		if t.name {
 			brand += u.dp(8) + u.F(6, 13.5).Width("Forge")
 		}
+		var menus float32
 		for _, d := range defs {
 			menus += mf.Width(d.label) + u.dp(t.mpad) + u.dp(2)
 		}
 		if len(defs) > 0 && a.tabsShown() {
-			for _, it := range navItems {
-				if t.icons {
-					tabs += u.dp(t.tab) + u.dp(2)
-				} else {
-					tabs += tf.Width(it.label) + u.dp(46) + u.dp(2)
+			for i, it := range tabItems {
+				if startsGroup(i) {
+					tabs += u.dp(groupGap)
+				}
+				tabs += tabW(t, it)
+			}
+		}
+		if right {
+			if t.model {
+				rightW += nameW() + u.dp(divW)
+			}
+			if t.actions {
+				rightW += float32(a.barActions()) * u.dp(actW)
+				if t.search > 0 {
+					rightW += u.dp(divW)
 				}
 			}
-			need = brand + menus + u.dp(16) + tabs + u.dp(16)
-		} else {
-			need = brand
+			switch t.search {
+			case 1:
+				rightW += u.dp(iconW)
+			case 2:
+				rightW += u.dp(fieldW)
+			}
+			rightW += u.dp(8)
 		}
-		need += 3 * u.capBtnW(t.narrowBt)
+		need = brand + menus + 3*u.capBtnW(t.narrowBt)
+		if tabs > 0 {
+			need += u.dp(16) + tabs + u.dp(16)
+		}
+		need += rightW
 		return
 	}
 	t := tiers[len(tiers)-1]
@@ -611,7 +737,7 @@ func (a *App) drawTopBarContent(W, top float32, ink gfx.Color, bare bool) {
 			break
 		}
 	}
-	_, _, tabsW := measure(t)
+	_, tabsW, _ := measure(t)
 	btnL := u.drawCaptionButtons(W, top, captionOpts{maxBtn: true, ink: ink, narrow: t.narrowBt})
 	brandName := ""
 	if t.name {
@@ -632,16 +758,13 @@ func (a *App) drawTopBarContent(W, top float32, ink gfx.Color, bare bool) {
 		u.markNoDrag(x, 0, w, top)
 		switch {
 		case open:
-			c.FillRoundRect(x, by, w, bh, u.dp(4), th.Accent)
+			c.FillRoundRect(x, by, w, bh, u.dp(4), th.TabActive)
 		case down:
 			c.FillRoundRect(x, by, w, bh, u.dp(4), th.Row)
 		case hover:
 			c.FillRoundRect(x, by, w, bh, u.dp(4), th.Row.Mix(th.Header, 0.4))
 		}
 		col := th.Text
-		if open {
-			col = th.OnAccent
-		}
 		c.Text(mf, d.label, x+u.dp(t.mpad)/2, top/2+(mf.Ascent-mf.Descent)/2, col)
 		if i < len(a.menuX) {
 			a.menuX[i], a.menuW[i] = x, w
@@ -652,35 +775,41 @@ func (a *App) drawTopBarContent(W, top float32, ink gfx.Color, bare bool) {
 		x += w + u.dp(2)
 	}
 	menusEnd := x
+
+	// the right side: it ends where the window's buttons begin
+	rightL := btnL
+	if right {
+		rightL = a.drawBarRight(btnL, top, t.model, t.actions, t.search, modelName, nameW(), u.dp(actW), u.dp(fieldW), u.dp(iconW), u.dp(divW))
+	}
 	if !a.tabsShown() { // Home and the start screen: the choices are on the page itself
 		return
 	}
 
-	// workspace tabs: centered in the window when there is room, otherwise between the menus and the window buttons
-	tabW := func(it navItem) float32 {
-		if t.icons {
-			return u.dp(t.tab)
+	// workspace tabs: they follow the menus, as in a 3D editor's top bar; when the window is too narrow for the names
+	// they show their icons. The open one is a lighter tab that rises from the bottom edge of the bar.
+	tx := menusEnd + u.dp(10)
+	if lim := rightL - u.dp(16) - tabsW; tx > lim && lim > menusEnd {
+		tx = lim
+	}
+	if isModeling(a.scr) {
+		a.modelScr = a.scr
+	}
+	for i, it := range tabItems {
+		if startsGroup(i) {
+			tx += u.dp(groupGap)
 		}
-		return tf.Width(it.label) + u.dp(46)
-	}
-	tx := (W - tabsW) / 2
-	if lim := btnL - u.dp(16) - tabsW; tx > lim {
-		tx = lim
-	}
-	if lim := menusEnd + u.dp(16); tx < lim {
-		tx = lim
-	}
-	th2 := top - u.dp(5)
-	ty := top - th2 // tabs hang from the bottom edge of the bar like workspace tabs
-	for _, it := range navItems {
-		w := tabW(it)
-		sel := a.scr == it.scr
+		w := tabW(t, it)
+		sel := a.scr == it.scr || (it.scr == ScrNodes && isModeling(a.scr))
+		ty := u.dp(4)
+		th2 := top - ty
 		hover, down, clicked := u.behave("tab"+it.label, tx, ty, w, th2, true)
 		u.markNoDrag(tx, 0, w, top)
-		if sel {
-			c.FillRoundRect(tx, ty, w, th2+u.dp(6), u.dp(5), th.TabActive)
-		} else if hover || down {
-			c.FillRoundRect(tx, ty, w, th2+u.dp(6), u.dp(5), th.TabHover)
+		r := [4]float32{u.dp(5), u.dp(5), 0, 0}
+		switch {
+		case sel:
+			c.FillRoundRectCorners(tx, ty, w, th2, r, th.TabActive)
+		case hover || down:
+			c.FillRoundRectCorners(tx, ty, w, th2, r, th.TabHover)
 		}
 		col := th.Muted
 		if sel {
@@ -688,22 +817,177 @@ func (a *App) drawTopBarContent(W, top float32, ink gfx.Color, bare bool) {
 		} else if hover {
 			col = th.Body
 		}
-		is := u.dp(16)
+		cy := ty + th2/2
 		if t.icons {
-			c.DrawIcon(it.icon, tx+(w-is)/2, ty+(th2-is)/2-u.dp(1), is, col)
+			is := u.dp(16)
+			c.DrawIcon(it.icon, tx+(w-is)/2, cy-is/2, is, col)
 			if hover {
 				u.Tooltip(it.label)
 			}
 		} else {
-			c.DrawIcon(it.icon, tx+u.dp(12), ty+(th2-is)/2-u.dp(1), is, col)
-			c.Text(tf, it.label, tx+u.dp(34), ty+th2/2+(tf.Ascent-tf.Descent)/2-u.dp(1), col)
+			c.Text(tf, it.label, tx+(w-tf.Width(it.label))/2, cy+(tf.Ascent-tf.Descent)/2, col)
 		}
 		if clicked {
-			a.go_(it.scr)
+			if it.scr == ScrNodes && a.modelScr == ScrTris {
+				a.go_(ScrTris)
+			} else {
+				a.go_(it.scr)
+			}
 		}
-		tx += w + u.dp(2)
+		tx += w
 	}
 }
+
+// barModelName is the name of the open model as the title bar shows it: the project's name once it has been saved or
+// opened, otherwise the file the model came from, without its ending.
+func (a *App) barModelName() string {
+	n := a.projName
+	if n == "" {
+		n = a.modelName()
+	}
+	if i := strings.LastIndexByte(n, '.'); i > 0 && len(n)-i <= 6 {
+		n = n[:i]
+	}
+	return n
+}
+
+// barHome says whether the title bar offers the Home button: on every screen but Home itself.
+func (a *App) barHome() bool { return a.scr != ScrHome }
+
+// barActions is how many quick-action buttons the title bar has now: Undo, Redo and Save, and Home when it is not
+// the screen being shown.
+func (a *App) barActions() int {
+	if a.barHome() {
+		return 4
+	}
+	return 3
+}
+
+// barUnsaved says whether the model has changes since it was last saved as a project (or opened).
+func (a *App) barUnsaved() bool { return a.M.Rev() != a.projRev }
+
+// barIconBtn draws a quick-action button of the title bar.
+func (a *App) barIconBtn(id string, x, top, w float32, ic *gfx.Icon, enabled bool, tip string) bool {
+	u, c, th := a.UI, a.UI.C, a.UI.Th
+	bh := top - u.dp(8)
+	by := (top - bh) / 2
+	hover, down, clicked := u.behave(id, x, by, w, bh, enabled)
+	u.markNoDrag(x, 0, w, top)
+	switch {
+	case down:
+		c.FillRoundRect(x, by, w, bh, u.dp(4), th.Row)
+	case hover:
+		c.FillRoundRect(x, by, w, bh, u.dp(4), th.Row.Mix(th.Header, 0.4))
+	}
+	col := th.Body
+	if !enabled {
+		col = th.Muted.WithAlpha(0x70)
+	}
+	is := u.dp(16)
+	c.DrawIcon(ic, x+(w-is)/2, top/2-is/2, is, col)
+	if hover {
+		u.Tooltip(tip)
+	}
+	return clicked
+}
+
+// barDivider is the thin line between groups on the title bar.
+func (a *App) barDivider(x, top float32) {
+	a.UI.C.FillRectF(x, top*0.28, 1, top*0.44, a.UI.Th.Seam)
+}
+
+// drawBarRight draws the right side of the title bar, ending at x = end, and returns where it begins.
+func (a *App) drawBarRight(end, top float32, model, actions bool, search int, name string, nameW, actW, fieldW, iconW, divW float32) float32 {
+	u, c, th := a.UI, a.UI.C, a.UI.Th
+	x := end - u.dp(8)
+
+	switch search {
+	case 1:
+		x -= iconW
+		if a.barIconBtn("bar-search", x, top, iconW, IconSearch, true, "Search commands"+a.keyHint("palette")) {
+			a.OpenPalette()
+		}
+	case 2:
+		x -= fieldW
+		bh := top - u.dp(8)
+		by := (top - bh) / 2
+		hover, down, clicked := u.behave("bar-search", x, by, fieldW, bh, true)
+		u.markNoDrag(x, 0, fieldW, top)
+		fill := th.Row.Mix(th.Header, 0.55)
+		if hover || down {
+			fill = th.Row.Mix(th.Header, 0.25)
+		}
+		c.FillRoundRect(x, by, fieldW, bh, u.dp(5), th.Seam)
+		c.FillRoundRect(x+1, by+1, fieldW-2, bh-2, u.dp(4.5), fill)
+		is := u.dp(14)
+		c.DrawIcon(IconSearch, x+u.dp(8), top/2-is/2, is, th.Muted)
+		f := u.F(5, 12.5)
+		c.Text(f, "Search", x+u.dp(28), top/2+(f.Ascent-f.Descent)/2, th.Muted)
+		if k := KeyText(a.shortcut("palette")); k != "" {
+			kf := u.F(6, 10.5)
+			kw := kf.Width(k) + u.dp(10)
+			kh := bh - u.dp(8)
+			kx := x + fieldW - kw - u.dp(5)
+			c.FillRoundRect(kx, top/2-kh/2, kw, kh, u.dp(3), th.KeyCap)
+			c.Text(kf, k, kx+u.dp(5), top/2+(kf.Ascent-kf.Descent)/2, th.Body)
+		}
+		if clicked {
+			a.OpenPalette()
+		}
+	}
+	if actions {
+		if search != 0 {
+			x -= u.dp(divW)
+			a.barDivider(x+u.dp(divW)/2, top)
+		}
+		x -= float32(a.barActions()) * actW
+		ax := x          // where the next button goes
+		if a.barHome() { // a small house at the start of the group: out of the way, but always one click from Home
+			if a.barIconBtn("bar-home", ax, top, actW, IconHome, true, "Home") {
+				a.go_(ScrHome)
+			}
+			ax += actW
+		}
+		if a.barIconBtn("bar-undo", ax, top, actW, IconUndo, a.M.CanUndo(), "Undo"+a.keyHintFixed("Ctrl+Z")) {
+			a.undo()
+		}
+		if a.barIconBtn("bar-redo", ax+actW, top, actW, IconRedo, a.M.CanRedo(), "Redo"+a.keyHintFixed("Ctrl+Y")) {
+			a.redo()
+		}
+		tip := "Save Forge Project"
+		if a.barUnsaved() {
+			tip = "Save Forge Project (changes not saved yet)"
+		}
+		if a.barIconBtn("bar-save", ax+2*actW, top, actW, IconSave, !a.emptyMesh(), tip+a.keyHintFixed("Ctrl+S")) {
+			a.exportProject()
+		}
+	}
+	if model {
+		x -= u.dp(divW)
+		a.barDivider(x+u.dp(divW)/2, top)
+		x -= nameW
+		f := u.F(5, 12.5)
+		bh := top - u.dp(8)
+		by := (top - bh) / 2
+		c.FillRoundRect(x, by, nameW, bh, u.dp(5), th.Seam) // a field, like the scene field of a 3D editor
+		c.FillRoundRect(x+1, by+1, nameW-2, bh-2, u.dp(4.5), th.Row.Mix(th.Header, 0.55))
+		c.Text(f, f.Fit(name, nameW-u.dp(30)), x+u.dp(20), top/2+(f.Ascent-f.Descent)/2, th.Body)
+		if a.barUnsaved() {
+			c.FillCircle(x+u.dp(10), top/2, u.dp(3), th.Accent)
+		}
+		if u.Over(x, 0, nameW, top) {
+			tip := name
+			if a.barUnsaved() {
+				tip += " (changes not saved to a project yet)"
+			}
+			u.Tooltip(tip)
+		}
+	}
+	return x
+}
+
+// keyHintFixed is the hint added to a tooltip for a key that cannot be changed.
+func (a *App) keyHintFixed(k string) string { return "   " + k }
 
 // drawStatusBar shows key hints on the left and the mesh statistics on the right.
 func (a *App) drawStatusBar(x, y, w, h float32) {
@@ -790,11 +1074,8 @@ func (a *App) goBack() {
 
 func (a *App) drawInfoPage(cx, cy, cw, ch float32) {
 	title := infoTitles[a.scr]
-	icon := map[Screen]*gfx.Icon{ScrManual: IconHelp, ScrChanges: IconHistory, ScrAbout: IconInfo, ScrPrivacy: IconShield, ScrTerms: IconDoc, ScrNotices: IconDoc, ScrCrash: IconWarning, ScrFormats: IconLayers, ScrLicense: IconDoc}[a.scr]
+	icon := map[Screen]*gfx.Icon{ScrManual: IconHelp, ScrChanges: IconHistory, ScrAbout: IconInfo, ScrPrivacy: IconShield, ScrTerms: IconDoc, ScrNotices: IconDoc, ScrCrash: IconWarning, ScrFormats: IconLayers, ScrLicense: IconDoc, ScrPlugins: IconLayers}[a.scr]
 	head := "Help  >  " + title
-	if !a.S.Accepted {
-		head = title // opened from the Welcome steps: there is no Help menu behind it yet
-	}
 	bx, by, bw, bh := a.drawPageHeader(cx, cy, cw, ch, head, icon, true)
 	c := a.UI.C
 	c.PushClip(image.Rect(round(bx), round(by), round(bx+bw), round(by+bh)))
@@ -823,6 +1104,8 @@ func (a *App) drawInfoPage(cx, cy, cw, ch float32) {
 		a.drawFormats(bx, by, bw, bh)
 	case ScrLicense:
 		a.drawLicense(bx, by, bw, bh)
+	case ScrPlugins:
+		a.drawPlugins(bx, by, bw, bh)
 	}
 }
 
@@ -1022,6 +1305,11 @@ func (a *App) drawMenuDropdown(W, H float32) {
 				}
 				u.Wake(16 * time.Millisecond)
 			case r.sub: // a choice: apply it and keep the menu open so the choices can be compared
+				if it.closes {
+					a.menuOpen = false
+					it.act()
+					return
+				}
 				it.act()
 			default:
 				a.menuOpen = false
@@ -1046,8 +1334,6 @@ var _ = strings.ToUpper
 // ScreenName names the current screen (used by the preview tests).
 func (a *App) ScreenName() string {
 	switch a.scr {
-	case ScrWelcome:
-		return "welcome"
 	case ScrHome:
 		return "home"
 	case ScrNodes:
@@ -1076,13 +1362,15 @@ func (a *App) ScreenName() string {
 		return "formats"
 	case ScrLicense:
 		return "license"
+	case ScrPlugins:
+		return "plugins"
 	}
 	return "notices"
 }
 
 // OpenScreen switches to one of the main workspaces by name (used by the preview tests).
 func (a *App) OpenScreen(name string) {
-	info := map[string]Screen{"manual": ScrManual, "changes": ScrChanges, "about": ScrAbout, "privacy": ScrPrivacy, "terms": ScrTerms, "notices": ScrNotices, "crashes": ScrCrash, "formats": ScrFormats, "license": ScrLicense}
+	info := map[string]Screen{"manual": ScrManual, "changes": ScrChanges, "about": ScrAbout, "privacy": ScrPrivacy, "terms": ScrTerms, "notices": ScrNotices, "crashes": ScrCrash, "formats": ScrFormats, "license": ScrLicense, "plugins": ScrPlugins}
 	if scr, ok := info[strings.ToLower(name)]; ok {
 		a.openInfo(scr)
 		return

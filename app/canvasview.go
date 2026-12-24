@@ -334,13 +334,14 @@ func (cv *canvasView) end(u *UI, mode, readout string) {
 	c.PopClip()
 }
 
-// nodeHalf is half the on-screen size of a vertex: it follows the zoom a little but stays within sensible limits.
+// nodeHalf is half the on-screen size of a vertex: small, so the model stays in view; it follows the zoom a little
+// but stays within tight limits. (A click still finds a vertex from a few pixels away: see nearestNode.)
 func (cv *canvasView) nodeHalf(u *UI) float32 {
-	h := cv.vp.Scale * 0.5 * cv.sc
-	if lo := 2.2 * cv.sc; h < lo {
+	h := cv.vp.Scale * 0.2 * cv.sc
+	if lo := 1.0 * cv.sc; h < lo {
 		h = lo
 	}
-	if hi := 4.5 * cv.sc; h > hi {
+	if hi := 1.8 * cv.sc; h > hi {
 		h = hi
 	}
 	return h
@@ -353,8 +354,14 @@ func (cv *canvasView) picturesShown() bool {
 	return cv.tex != nil && cv.tex.mode != texSolid && cv.tex.has
 }
 
-// drawTriangles fills every face with its edges; the selected face is drawn last in the selection color.
+// drawTriangles draws the faces and then the links of the model (see linksui.go).
 func (cv *canvasView) drawTriangles(u *UI, m *core.Model, selected pickSet) {
+	cv.drawFaces(u, m, selected)
+	cv.drawLinks(u, m)
+}
+
+// drawFaces fills every face with its edges; the selected face is drawn last in the selection color.
+func (cv *canvasView) drawFaces(u *UI, m *core.Model, selected pickSet) {
 	c, th := u.C, u.Th
 	w, h := cv.vp.Width*cv.sc+cv.ox, cv.vp.Height*cv.sc+cv.oy
 	selFill := th.FaceFill.Mix(th.Orange, 0.7)
@@ -431,13 +438,17 @@ func (cv *canvasView) vertex(u *UI, sx, sy, half float32, selected bool) {
 // other on the screen (a cube seen from the front has two on every corner) are told apart by depth: the one nearer
 // the viewer is picked, so a click gets the vertex you can see rather than the one with the lower number.
 func (cv *canvasView) nearestNode(u *UI, m *core.Model, mx, my float32) int {
+	return cv.nearestNodeWithin(u, m, mx, my, u.dp(20))
+}
+
+// nearestNodeWithin is nearestNode with its own pick radius (the Place tool only takes a vertex it is right on).
+func (cv *canvasView) nearestNodeWithin(u *UI, m *core.Model, mx, my, pick float32) int {
 	type cand struct {
 		id    int
 		d     float32 // distance squared on the screen
 		depth float32
 	}
 	var list []cand
-	pick := u.dp(20)
 	bd := float32(math.MaxFloat32)
 	for id, n := range m.Nodes {
 		if cv.hide.effN[id] {

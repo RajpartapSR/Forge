@@ -47,7 +47,7 @@ type screenFx struct {
 	loaderRect image.Rectangle
 	loaderScr  Screen
 	loaderFull bool // the loader covers the whole window
-	loaderAny  bool // it may give way to a different screen than the one it was drawn on (the end of the setup pages)
+	loaderAny  bool // it may give way to a different screen than the one it was drawn on
 	loaderDur  time.Duration
 	full       bool // the running fade covers the whole window
 }
@@ -57,7 +57,7 @@ func isViewport(s Screen) bool {
 }
 
 func isInfoScreen(s Screen) bool {
-	return s == ScrManual || s == ScrChanges || s == ScrAbout || s == ScrPrivacy || s == ScrTerms || s == ScrNotices || s == ScrCrash || s == ScrFormats || s == ScrLicense
+	return s == ScrManual || s == ScrChanges || s == ScrAbout || s == ScrPrivacy || s == ScrTerms || s == ScrNotices || s == ScrCrash || s == ScrFormats || s == ScrLicense || s == ScrPlugins
 }
 
 // animOn says whether transition animations are on (the choice in the UI menu). Loading screens do not depend on it.
@@ -94,7 +94,7 @@ func (a *App) AnimationsOn() bool { return a.animOn() }
 // fxRequest is called when the screen is about to change. Going out of Home zooms in, going back to Home zooms out
 // and moving between two sections or two pages slides.
 func (a *App) fxRequest(from, to Screen) {
-	if !a.S.Accepted || a.measuring || from == to || !a.animOn() {
+	if from == to || !a.animOn() {
 		return
 	}
 	cat := func(s Screen) int {
@@ -132,7 +132,7 @@ func (a *App) contentRect(W, H float32) image.Rectangle {
 	u := a.UI
 	top := u.dp(topBarH)
 	stat := u.dp(statusBar)
-	if !a.S.Accepted || !a.ready() {
+	if !a.ready() {
 		stat = 0
 	}
 	gap := u.dp(seamGap)

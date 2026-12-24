@@ -28,10 +28,13 @@ type nodesEditor struct {
 	propIDs      []int        // the vertices that follow the current drag
 	propW        []float32    // and how much of the move each one takes
 	propR        float32      // the radius the current drag uses
+	place        bool         // the Place tool is on: a click on empty space puts a vertex right there
+	ckPending    bool         // the drag in progress has not taken its undo step yet
+	placedID     int          // the vertex the press in progress has just placed (-1 when it has not)
 }
 
 func newNodesEditor() *nodesEditor {
-	return &nodesEditor{canvasView: newCanvasView(), sel: -1, lastSel: -2, set: pickSet{}, propRadius: ""}
+	return &nodesEditor{canvasView: newCanvasView(), sel: -1, lastSel: -2, set: pickSet{}, propRadius: "", placedID: -1}
 }
 
 func (e *nodesEditor) reset() {
@@ -157,6 +160,10 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 	if quad {
 		a.quadAct = a.view // the view keys (1, 3, 7, 0) choose the active pane
 	}
+	vertsOff := a.vertsHidden() && !clean
+	if vertsOff {
+		e.clear() // the dots are gone, so nothing stays selected
+	}
 	a.refreshHide()
 	if u.focus == "" && !u.blocked() && !clean {
 		a.hideKeys(u.In)
@@ -171,22 +178,22 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 
 	// viewport header (measured first: on a narrow window the buttons continue on a second row)
 	header := func(hb *hbar) {
-		hb.title(IconNodes, "Vertices")
+		a.modeSwitch(hb)
 		hb.sep()
 		if clean { // view-only: just the ways of looking at the model
 			a.viewButtons(hb, "n")
 			a.displayButtons(hb, "n")
 			hb.sep()
-			if !hb.fitLabels("Frame All", "Clean") {
-				hb.compact = true
-			}
+			hb.segIcons(2)
 			if hb.button("n-frame", "Frame All", IconFrame, false, true) {
 				e.fit = true
 			}
 			a.cleanButton(hb, "n")
+			hb.segEnd()
 			return
 		}
-		if hb.button("n-add", "Add", IconAdd, false, true) {
+		hb.segBeginIcon("Add", "Place", "Delete")
+		if hb.button("n-add", "Add", IconAdd, false, !vertsOff) {
 			cv := e.canvasView
 			if quad { // in the pane you are working in
 				cv = a.quadPane(a.quadAct, single)
@@ -194,25 +201,20 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 			px, py, pz := cv.place(cv.wx(cv.ox+cv.vp.Width*cv.sc/2), cv.wy(cv.oy+cv.vp.Height*cv.sc/2))
 			e.only(m.AddNode(px, py, pz, "def"))
 		}
+		if hb.button("n-place", "Place", IconPlace, e.place, !vertsOff) {
+			e.place = !e.place
+		}
 		if hb.button("n-rem", "Delete", IconTrash, false, len(e.set) > 0) {
 			a.deleteSelectedNodes()
 		}
-		hb.sep()
-		if hb.button("n-undo", "Undo", IconUndo, false, m.CanUndo()) {
-			a.undo()
-		}
-		if hb.button("n-redo", "Redo", IconRedo, false, m.CanRedo()) {
-			a.redo()
-		}
+		hb.segEnd()
 		hb.sep()
 		if !quad {
 			a.viewButtons(hb, "n")
 		}
 		a.displayButtons(hb, "n")
 		hb.sep()
-		if !hb.fitLabels("Quad View", "Box Select", "Grid Snap", "Mesh Snap", "Proportional", "Frame All", "Clean") {
-			hb.compact = true // too many tools for the width: they show their icons, with the names as tooltips
-		}
+		hb.segIcons(4)
 		if hb.button("n-box", "Box Select", IconBox, e.boxMode, true) {
 			e.boxMode = !e.boxMode
 		}
@@ -225,6 +227,8 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 		if hb.button("n-prop", "Proportional", IconProp, e.prop, true) {
 			e.prop = !e.prop
 		}
+		hb.segEnd()
+		hb.segIcons(4)
 		if hb.button("n-frame", "Frame All", IconFrame, false, true) {
 			e.fit = true
 			for _, p := range a.quadPanes {
@@ -236,7 +240,9 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 		if hb.button("n-quad", "Quad View", IconQuad, a.quad, true) {
 			a.SetQuadView(!a.quad)
 		}
+		a.vertsButton(hb, "n")
 		a.cleanButton(hb, "n")
+		hb.segEnd()
 	}
 	dry := u.dryHeader(rx, cy, rw)
 	header(dry)
@@ -249,6 +255,18 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 	// canvas input
 	hk := &canvasHooks{
 		startDrag: func(mx, my float32) bool {
+			e.placedID, e.ckPending = -1, false
+			if e.place {
+				// Place tool: a press on a vertex takes it, a press anywhere else puts a new vertex there and takes that
+				if id := e.nearestNodeWithin(u, m, mx, my, u.dp(7)); id >= 0 {
+					if !e.set[id] {
+						e.only(id)
+					}
+				} else {
+					e.placedID = e.placeAt(u, m, mx, my)
+					e.only(e.placedID)
+				}
+			}
 			r := u.dp(18)
 			best, bd := -1, r*r
 			m.Lock()
@@ -276,10 +294,16 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 				e.propIDs, e.propW = m.Influence(e.set.ids(), r, e.propFalloff, e.hide.effN)
 				e.propR = r
 			}
-			m.Checkpoint()
+			// the undo step is taken when the vertices really start to move (a plain click makes none); a vertex that
+			// was just placed is one step with the move that follows it
+			e.ckPending = e.placedID < 0
 			return true
 		},
 		dragBy: func(dx, dy float32) {
+			if e.ckPending {
+				e.ckPending = false
+				m.CheckpointNodes(append(e.set.ids(), e.propIDs...))
+			}
 			e.dragX += dx
 			e.dragY += dy
 			x, y := e.dragX, e.dragY
@@ -321,8 +345,17 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 				}
 			}
 		},
-		endDrag: func() { e.snap, e.propIDs, e.propW = snapHit{}, nil, nil },
+		endDrag: func() {
+			e.snap, e.propIDs, e.propW = snapHit{}, nil, nil
+			if e.dragMoved {
+				e.placedID = -1
+			}
+		},
 		tap: func(mx, my float32) {
+			if e.placedID >= 0 { // the press that put the vertex there is not also a pick
+				e.placedID = -1
+				return
+			}
 			id := e.nearestNode(u, m, mx, my)
 			switch {
 			case id >= 0 && u.In.Shift:
@@ -343,7 +376,7 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 			}
 		},
 	}
-	if clean {
+	if clean || vertsOff {
 		hk = nil // view-only: a click or drag only moves the view
 	}
 	var rects [4][4]float32
@@ -379,6 +412,10 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 				e.prop = !e.prop
 				continue
 			}
+			if a.keyIs(k, "place") && !vertsOff {
+				e.place = !e.place
+				continue
+			}
 			if quad && a.keyIs(k, "maximize") {
 				a.quadMax = !a.quadMax
 				continue
@@ -387,6 +424,7 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 			case KeyDelete, KeyBackspace:
 				a.deleteSelectedNodes()
 			case KeyEscape:
+				e.place = false
 				e.clear()
 			case KeyA:
 				if k.Ctrl {
@@ -428,12 +466,13 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 		e.begin(u, m, vx, vy, vw, vh)
 		e.drawGrid(u)
 		e.drawGhost(u)
+		e.drawGuides(u, m)
 		m.Lock()
 		e.drawTriangles(u, m, nil)
 		half := e.nodeHalf(u)
 		order := m.OrderedNodeIDs() // a fixed order, so vertices that overlap look the same in every frame
-		if clean {
-			order = nil // no vertex marks in Clean View
+		if clean || vertsOff {
+			order = nil // no vertex marks in Clean View, or while they are hidden
 		}
 		for _, id := range order {
 			if e.set[id] || e.hide.effN[id] {
@@ -451,6 +490,12 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 					e.vertex(u, e.px(m.Nodes[id]), e.py(m.Nodes[id]), half, true)
 				}
 			}
+		}
+		if !clean {
+			e.drawPins(u, m, a.cl.d.pins)
+		}
+		if e.place && !clean && !vertsOff {
+			e.drawPlaceMark(u, vx, vy, vw, vh)
 		}
 		if e.prop && e.nodeDrag && e.propR > 0 && !clean {
 			if g := m.Nodes[e.grab]; g != nil { // a ring as wide as the influence, round the vertex you hold
@@ -582,7 +627,7 @@ func (a *App) drawNodes(cx, cy, cw, ch float32) {
 	y = a.refPanel(x, y, w)
 	y = a.matPanel(x, y, w)
 	y = a.toolPanels(x, y, w)
-	tips := "Click a vertex to select it, then drag it, nudge it with the arrow keys (Shift = 10x) or type exact values above.\n\nShift+click adds or removes a vertex. Shift+drag, or the Box Select button, draws a selection box. Ctrl+A selects everything. Several selected vertices move together.\n\nDrag empty space or hold the right mouse button to pan. Scroll to zoom.\n\nGrid Snap makes dragged and nudged vertices land on the grid. Mesh Snap (the magnet) makes a dragged vertex jump onto nearby vertices and edges. Ctrl flips it while you drag.\n\nProportional (key O) makes vertices near a dragged one follow it with a falloff."
+	tips := "Click a vertex to select it, then drag it, nudge it with the arrow keys (Shift = 10x) or type exact values above.\n\nShift+click adds or removes a vertex. Shift+drag, or the Box Select button, draws a selection box. Ctrl+A selects everything. Several selected vertices move together.\n\nDrag empty space or hold the right mouse button to pan. Scroll to zoom.\n\nGrid Snap makes dragged and nudged vertices land on the grid. Mesh Snap (the magnet) makes a dragged vertex jump onto nearby vertices and edges. Ctrl flips it while you drag.\n\nProportional (key O) makes vertices near a dragged one follow it with a falloff.\n\nPlace (key P): click anywhere to put a vertex right there. Hide Vertices (key V) hides the dots."
 	tf := u.F(4, 12.5)
 	th2 := u.ParaHeight(tf, tips, w-2*u.dp(panelPad), 1.4)
 	y = a.panel("nodes-tips", "Tips", x, y, w, th2, false, func(px, py, pw float32) {
@@ -613,4 +658,43 @@ func (e *nodesEditor) propRadiusValue(m *core.Model) (float32, bool) {
 	}
 	r := core.Parse(e.propRadius)
 	return r, r > 0
+}
+
+// placeAt puts a new vertex where the pointer is, as the Place tool does: on the grid when Grid Snap is on, on a nearby
+// vertex or edge when Mesh Snap is on (Ctrl flips it), and at depth zero (in the Orbit view: on the plane through the
+// center that faces the camera). It costs the same on a model of any size, and is a single undo step.
+func (e *nodesEditor) placeAt(u *UI, m *core.Model, mx, my float32) int {
+	h, v := e.wx(mx), e.wy(my)
+	if e.grid && e.view != orbitView {
+		st := e.vp.GridStep()
+		h, v = Snap(h, st), Snap(v, st)
+	}
+	x, y, z := e.place2(h, v)
+	if e.snapMesh != u.In.Ctrl {
+		project := func(n *core.DataNode) (float32, float32) { return e.px(n), e.py(n) }
+		if hit := findSnap(m, project, pickSet{}, e.hide, mx, my, u.dp(14)); hit.kind != snapNone {
+			x, y, z = hit.pos[0], hit.pos[1], hit.pos[2]
+		}
+	}
+	return m.AddNode(x, y, z, "def")
+}
+
+// place2 turns a point on screen into a point in the model (see canvasView.place; the field called place is the tool).
+func (e *nodesEditor) place2(h, v float32) (x, y, z float32) { return e.canvasView.place(h, v) }
+
+// drawPlaceMark draws a small cross where the Place tool would put a vertex, while the pointer is over this pane.
+func (e *nodesEditor) drawPlaceMark(u *UI, vx, vy, vw, vh float32) {
+	in := u.In
+	if in.MX < vx || in.MY < vy || in.MX > vx+vw || in.MY > vy+vh || !u.Over(vx, vy, vw, vh) || (u.active != "" && !e.pressing) {
+		return
+	}
+	sx, sy := in.MX, in.MY
+	if e.grid && e.view != orbitView {
+		st := e.vp.GridStep()
+		sx, sy = e.sx(Snap(e.wx(in.MX), st)), e.sy(Snap(e.wy(in.MY), st))
+	}
+	c, col := u.C, u.Th.Helper
+	arm, t := u.dp(5), float32(maxi(1, int(u.Sc+0.5)))
+	c.FillRectF(sx-arm, sy-t/2, 2*arm, t, col)
+	c.FillRectF(sx-t/2, sy-arm, t, 2*arm, col)
 }

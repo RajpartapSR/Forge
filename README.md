@@ -1,39 +1,64 @@
-<h1>
-  <img src="forge-icon.png" alt="Forge icon" width="56" height="56" align="absmiddle">&nbsp;Forge
-</h1>
+# Forge
 
 A lightweight 3D model editor for Windows. Forge is a single native program with its own software renderer: no
 runtime to install, no graphics driver requirements, and it works fully offline.
 
+Forge is made by Rajpartap Singh Randhawa, publishing as EmberForge Labs.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/vertices-light.png">
+    <img alt="Forge editing a model in the Vertices view" src="docs/images/vertices-dark.png" width="900">
+  </picture>
+</p>
+
 ## What it does
 
-* Edit vertices and faces: place vertices, move them with the mouse or exact values, and join them into triangle faces.
-* Edit UVs and paint straight onto the model, with reference pictures behind the views.
-* Mesh tools: symmetry, edge tools, selection tools, measuring, a mesh health check, snapshots, and a command palette.
+* Edit vertices and faces: place vertices with one click (the Place tool), move them with the mouse or exact values,
+  hide the vertex dots when they are in the way, and join vertices into triangle faces.
+* Edit UVs and paint straight onto the model, with reference pictures and guides behind the views.
+* Mesh tools: symmetry, proportional editing, edge tools, selection tools, parts, measuring, a mesh health check,
+  snapshots, a Preflight check before exporting, and a command palette.
+* Add meshes from a set of shapes, or turn a picture into a mesh with Mesh from Picture.
+* Cloth tools: shape and fit garments, and drape a sheet onto the model with pins, gravity and wind, then record the
+  fall as an animation.
+* Plugins: add tools, shapes, themes, export presets and file types made by other people.
 * Open and save model files: `.xml` scenes, `.obj`, `.stl`, `.ply`, `.off`, `.glb`, `.gltf`, and Forge's own `.forge`
   project files (which keep reference pictures together with the model).
 * Export pictures and a turntable GIF of the model.
 * Light and dark themes (following Windows by default) and a choice of accent colors.
 * Your work is saved automatically to `%APPDATA%\Forge` and restored on the next start.
 
-Forge makes no network connections of its own. The Manual Book inside the app (Help menu) explains every screen.
+Forge itself makes no network connections. Plugins are separate from Forge: a data-only plugin cannot connect to
+anything, while a program plugin is a separate program that runs with your Windows rights, so add only plugins you
+trust. The Manual Book inside the app (Help menu) explains every screen.
 
 ## Screenshots
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/vertices-light.png">
-    <img src="docs/images/vertices-dark.png" alt="Forge editing the vertices of a mesh" width="860">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
-    <img src="docs/images/home-dark.png" alt="The Forge start screen">
-  </picture>
-  <img src="docs/images/faces-dark.png" alt="Forge editing faces">
-</p>
+<table>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png"><img alt="The Home screen" src="docs/images/home-dark.png"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drape-light.png"><img alt="Draping a sheet onto a model" src="docs/images/drape-dark.png"></picture></td>
+  </tr>
+  <tr>
+    <td align="center">Home</td>
+    <td align="center">Cloth: Drape</td>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/uv-editor-light.png"><img alt="The UV editor" src="docs/images/uv-editor-dark.png"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/paint-model-light.png"><img alt="Painting on the model" src="docs/images/paint-model-dark.png"></picture></td>
+  </tr>
+  <tr>
+    <td align="center">UV editor</td>
+    <td align="center">Painting on the model</td>
+  </tr>
+  <tr>
+    <td colspan="2"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/plugins-light.png"><img alt="The Plugins page" src="docs/images/plugins-dark.png"></picture></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Plugins</td>
+  </tr>
+</table>
 
 ## Download
 
@@ -71,6 +96,7 @@ it needs `signtool` from the Windows SDK. Never commit a certificate or private 
 | `core/` | Model data, scene XML, OBJ/STL/PLY/OFF/glTF reading and writing, saved state |
 | `gfx/` | The software renderer: vector shapes, text, icons |
 | `app/` | The interface and all screens |
+| `docs/` | Pictures used by this page |
 | `assets/` | Fonts, images, the Manual Book pictures and license texts, embedded in the programs |
 | `cmd/forge/` | `Forge.exe`: the Win32 window, dialogs, clipboard and notifications |
 | `cmd/setup/` | `Forge-Setup.exe`: the installer and uninstaller |

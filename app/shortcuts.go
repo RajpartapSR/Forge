@@ -23,6 +23,8 @@ var shortcutDefs = []shortcutDef{
 	{"reveal", "Reveal Hidden", KeyPress{Key: KeyH, Ctrl: true}},
 	{"linked", "Select Linked", KeyPress{Key: KeyL}},
 	{"prop", "Proportional Editing", KeyPress{Key: KeyO}},
+	{"place", "Place Vertices", KeyPress{Key: KeyP}},
+	{"hide-verts", "Hide Vertices", KeyPress{Key: KeyV}},
 	{"maximize", "Enlarge Quad View pane", KeyPress{Key: KeyTab}},
 	{"palette", "Command Palette", KeyPress{Key: KeyK, Ctrl: true}},
 }
@@ -150,7 +152,7 @@ func (a *App) ShortcutText(id string) string { return KeyText(a.shortcut(id)) }
 func reservedKey(p KeyPress) string {
 	if p.Ctrl {
 		switch p.Key {
-		case KeyA, KeyZ, KeyY, KeyC, KeyV, KeyX:
+		case KeyA, KeyZ, KeyY, KeyC, KeyV, KeyX, KeyS:
 			return "editing"
 		}
 	}

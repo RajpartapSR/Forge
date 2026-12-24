@@ -93,7 +93,7 @@ func (a *App) drawChangeLog(cx, cy, cw, ch float32) {
 	u.Text(hf, "Change Logs", x, top+u.dp(34)+hf.Ascent, th.Text)
 	sub := "Release history of Forge"
 	if n := len(vers); n > 0 {
-		sub += "  ·  " + strconv.Itoa(n) + " versions"
+		sub += "  ·  " + plural(n, "version", "versions")
 	}
 	u.Text(sf, sub, x, top+u.dp(34)+hf.Ascent+hf.Descent+u.dp(6)+sf.Ascent, th.Muted)
 
@@ -114,8 +114,7 @@ func (a *App) drawChangeLog(cx, cy, cw, ch float32) {
 			bh := bf.Ascent + bf.Descent + u.dp(8)
 			bx := ix + nameW + u.dp(14)
 			by := ty + (tf.Ascent+tf.Descent-bh)/2
-			c.FillRoundRect(bx, by, bw, bh, bh/2, th.Accent)
-			c.Text(bf, v.badge, bx+u.dp(9), by+bh/2+(bf.Ascent-bf.Descent)/2, th.OnAccent)
+			u.tagFill(bf, v.badge, bx, by, bw, bh)
 		}
 		cnt := plural(len(v.items), "change", "changes")
 		cf := u.F(4, 13)

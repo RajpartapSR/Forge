@@ -28,6 +28,7 @@ type RecentEntry struct {
 	Nodes, Tris int
 	At          time.Time
 	Thumb       string // the preview's file name in the "recent" folder ("" for none)
+	Kind        string // the model kind label ("" for none)
 }
 
 func (a *App) recentOn() bool { return a.S.RecentMode == "on" }
@@ -93,7 +94,7 @@ func (a *App) rememberRecent(path string, nodes, tris int, thumb bool) {
 	if a.UI != nil && a.UI.In != nil && !a.UI.In.Now.IsZero() {
 		now = a.UI.In.Now
 	}
-	e := RecentEntry{Path: path, Nodes: nodes, Tris: tris, At: now}
+	e := RecentEntry{Path: path, Nodes: nodes, Tris: tris, At: now, Kind: a.M.Kind()}
 	name := thumbName(path)
 	delete(a.thumbs, name)
 	if thumb {

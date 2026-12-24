@@ -264,3 +264,9 @@ func (a *App) PartCount() int { return len(a.parts) }
 
 // SaveProjectForTest saves the open model as a project the way Export > Forge Project does. The preview tests use it.
 func (a *App) SaveProjectForTest() { a.exportProject() }
+
+// PlaceOn says whether the Place tool of the Vertices editor is on (the preview tests use it).
+func (a *App) PlaceOn() bool { return a.nodes.place }
+
+// VertsHidden says whether Hide Vertices is on (the preview tests use it).
+func (a *App) VertsHidden() bool { return a.look.noVerts }

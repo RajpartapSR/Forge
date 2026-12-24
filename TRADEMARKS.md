@@ -37,6 +37,7 @@ Please do not, without written permission:
 - Give a modified version the name Forge, or a name or logo that can be mistaken for it.
 - Use the Forge logo or the EmberForge Labs name as the icon or the name of your own app.
 - Suggest that a modified version, or anything else, is made, approved or supported by the official project when it is not.
+- Present a plugin as made, approved or supported by the official project, or use the Forge logo or the EmberForge Labs name as a plugin's own icon or name, when it is not.
 
 A modified version should carry its own name and logo and say plainly that it is based on Forge by Rajpartap Singh Randhawa (EmberForge Labs).
 

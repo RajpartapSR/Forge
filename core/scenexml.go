@@ -29,6 +29,7 @@ func DefaultOptions() Options {
 // reference nodes (see ParentTemplate), so the export screen can reuse them.
 type Result struct {
 	Nodes, Triangles int
+	Links            int // links (scene file edges) that were read
 	Parent, IDs      string
 	NodePrefix       string   // the vertex name prefix of the file ("" when it could not be told)
 	TriPrefix        string   // the face name prefix of the file
@@ -172,7 +173,19 @@ func RenderXML(s *Snapshot, o *Options) string {
 			w.WriteByte('\n')
 		}
 	}
-	w.WriteString("</Nodes>\n<Edges>\n</Edges>\n<Figures>\n")
+	w.WriteString("</Nodes>\n<Edges>\n")
+	dist := linkDist(s, o)
+	for c := 0; c < copies; c++ {
+		suffix := "2"
+		if c == 0 {
+			suffix = "1"
+		}
+		for _, l := range s.Links {
+			w.WriteString(LinkLine(l, o, suffix, dist))
+			w.WriteByte('\n')
+		}
+	}
+	w.WriteString("</Edges>\n<Figures>\n")
 	for c := 0; c < copies; c++ {
 		for i, k := range s.TriKeys {
 			t := s.Tris[i]
@@ -232,6 +245,8 @@ func (m *Model) ParseXML(text string) Result {
 	var tris [][3]string
 	var kids [4]string
 	var tri1 string
+	var raws []rawLink
+	inEdges := false
 	n := len(text)
 	i := 0
 	for i < n {
@@ -247,12 +262,25 @@ func (m *Model) ParseXML(text string) Result {
 		case strings.HasPrefix(text[i:], "<?"):
 			i = skipPast(text, i+2, "?>")
 		case strings.HasPrefix(text[i:], "<!") || strings.HasPrefix(text[i:], "</"):
+			if len(text) >= i+8 && strings.EqualFold(text[i:i+8], "</Edges>") {
+				inEdges = false
+			}
 			i = skipPast(text, i+2, ">")
+		case inEdges:
+			var r rawLink
+			r, i = readLink(text, i+1)
+			if len(raws) < maxLinks {
+				raws = append(raws, r)
+			}
+		case isTagNamed(text, i+1, "Edges"):
+			end := skipPast(text, i+1, ">")
+			inEdges = !(end >= 2 && text[end-2] == '/') // <Edges /> holds nothing
+			i = end
 		default:
 			i = readTag(text, i+1, &names, &coords, &tris, &kids, &tri1)
 		}
 	}
-	res := m.applyParsed(names, coords, tris)
+	res := m.applyParsed(names, coords, tris, raws)
 	if p, ids, ok := ParentTemplate(kids); ok {
 		res.Parent, res.IDs = p, ids
 	}
@@ -267,6 +295,89 @@ func (m *Model) ParseXML(text string) Result {
 		res.TriPrefix = p
 	}
 	return res
+}
+
+// isTagNamed says whether the element name that starts at s[i] is name (any case).
+func isTagNamed(s string, i int, name string) bool {
+	if i+len(name) > len(s) || !strings.EqualFold(s[i:i+len(name)], name) {
+		return false
+	}
+	if i+len(name) == len(s) {
+		return true
+	}
+	c := s[i+len(name)]
+	return isSpace(c) || c == '>' || c == '/'
+}
+
+// readLink reads one element of the Edges block: its name and every attribute, in order, with the case kept. It returns
+// where the element ends.
+func readLink(s string, i int) (rawLink, int) {
+	n := len(s)
+	j := i
+	for j < n && !isSpace(s[j]) && s[j] != '/' && s[j] != '>' {
+		j++
+	}
+	r := rawLink{name: s[i:j]}
+	for j < n {
+		for j < n && isSpace(s[j]) {
+			j++
+		}
+		if j >= n {
+			break
+		}
+		c := s[j]
+		if c == '>' {
+			return r, j + 1
+		}
+		if c == '/' {
+			j++
+			continue
+		}
+		k := j
+		for k < n && !isSpace(s[k]) && s[k] != '=' && s[k] != '>' && s[k] != '/' {
+			k++
+		}
+		key := s[j:k]
+		for k < n && isSpace(s[k]) {
+			k++
+		}
+		val := ""
+		if k < n && s[k] == '=' {
+			k++
+			for k < n && isSpace(s[k]) {
+				k++
+			}
+			if k < n && (s[k] == '"' || s[k] == '\'') {
+				q := s[k]
+				st := k + 1
+				e := st
+				for e < n && s[e] != q {
+					e++
+				}
+				val = decodeEntities(s[st:e])
+				if e < n {
+					k = e + 1
+				} else {
+					k = n
+				}
+			} else {
+				e := k
+				for e < n && !isSpace(s[e]) && s[e] != '>' {
+					e++
+				}
+				val = decodeEntities(s[k:e])
+				k = e
+			}
+		}
+		if len(r.attrs) <= maxLinkAttrs {
+			r.attrs = append(r.attrs, [2]string{key, val})
+		}
+		if k == j { // no progress guard
+			k++
+		}
+		j = k
+	}
+	return r, j
 }
 
 func skipPast(s string, from int, end string) int {
@@ -465,11 +576,11 @@ func parseInt(s string, base int) (int64, error) {
 	return v, nil
 }
 
-func (m *Model) applyParsed(names []string, coords [][3]float32, tris [][3]string) Result {
+func (m *Model) applyParsed(names []string, coords [][3]float32, tris [][3]string, links []rawLink) Result {
 	var res Result
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(names) > 0 || len(tris) > 0 {
+	if len(names) > 0 || len(tris) > 0 || len(links) > 0 {
 		m.pushLocked()
 	}
 	byName := make(map[string]int, len(names))
@@ -489,6 +600,7 @@ func (m *Model) applyParsed(names []string, coords [][3]float32, tris [][3]strin
 			res.Triangles++
 		}
 	}
+	res.Links = m.addReadLinksLocked(links, byName)
 	m.rev++
 	return res
 }

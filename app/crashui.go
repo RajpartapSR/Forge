@@ -283,8 +283,7 @@ func (a *App) drawCrashRow(i int, e CrashEntry, x, y, w, h float32) {
 	}
 	if badge != "" {
 		bw := sf.Width(badge) + u.dp(12)
-		c.FillRoundRect(x+w-u.dp(8)-bw, y+u.dp(8), bw, sf.Ascent+sf.Descent+u.dp(2), u.dp(3), th.PillBg)
-		c.Text(sf, badge, x+w-u.dp(8)-bw+u.dp(6), y+u.dp(9)+sf.Ascent, th.PillText)
+		u.tagFill(sf, badge, x+w-u.dp(8)-bw, y+u.dp(8), bw, sf.Ascent+sf.Descent+u.dp(4))
 		tw -= bw + u.dp(4)
 	}
 	tot := tf.Ascent + tf.Descent + u.dp(2) + sf.Ascent + sf.Descent

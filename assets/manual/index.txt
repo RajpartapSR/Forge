@@ -14,7 +14,7 @@ props-active 444 261 1.5 3
 ref 1597 658 1.25 4
 select-box 1475 475 1.25 2
 slider 1920 171 1.5 5
-tools 498 1104 1.5 3
+tools 498 1254 1.5 3
 uv-editor 1280 800 1 5
 uv-paint 1280 800 1 4
 views-header 1181 99 1.5 6

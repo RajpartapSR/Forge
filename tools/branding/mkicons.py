@@ -7,13 +7,13 @@ import geom, mkres, rsrcdump
 
 SIZES = [256, 128, 96, 64, 48, 40, 32, 24, 20, 16]
 PAD = 0.03
-# variant: (top, bottom, spark)  - None spark color = no spark; mono variants have one flat color
+# variant: (top, bottom); the mono variants have one flat color
 VARIANTS = {
-    'default': ((255, 154, 31), (246, 69, 27), (255, 209, 102)),   # looks right on any background
-    'dark':    ((255, 168, 48), (255, 82, 30), (255, 214, 110)),   # for dark taskbars and title bars
-    'light':   ((245, 122, 0), (217, 58, 11), (240, 160, 0)),      # for light taskbars and title bars
-    'hcwhite': ((255, 255, 255), (255, 255, 255), None),           # high contrast, dark background
-    'hcblack': ((0, 0, 0), (0, 0, 0), None),                       # high contrast, light background
+    'default': ((255, 154, 31), (246, 69, 27)),   # looks right on any background
+    'dark':    ((255, 168, 48), (255, 82, 30)),   # for dark taskbars and title bars
+    'light':   ((245, 122, 0), (217, 58, 11)),    # for light taskbars and title bars
+    'hcwhite': ((255, 255, 255), (255, 255, 255)),  # high contrast, dark background
+    'hcblack': ((0, 0, 0), (0, 0, 0)),              # high contrast, light background
 }
 
 def lerp(a, b, t): return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
@@ -27,7 +27,7 @@ def draw_mask(size, polys, ss):
     return m.resize((size, size), Image.LANCZOS)
 
 def render(size, variant):
-    top, bot, spark = VARIANTS[variant]
+    top, bot = VARIANTS[variant]
     ss = 8 if size <= 64 else 4
     mask = draw_mask(size, [geom.F, geom.anvil()], ss)
     grad = Image.new('RGB', (size, size))
@@ -39,11 +39,6 @@ def render(size, variant):
         for x in range(size): px[x, y] = c
     out = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     out.paste(grad, (0, 0), mask)
-    if spark and size >= 32:
-        sm = draw_mask(size, [geom.SPARK], ss)
-        flat = Image.new('RGB', (size, size), spark)
-        layer = Image.new('RGBA', (size, size), (0, 0, 0, 0)); layer.paste(flat, (0, 0), sm)
-        out.alpha_composite(layer)
     return out
 
 def png_bytes(im):

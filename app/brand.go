@@ -109,7 +109,7 @@ func (u *UI) DrawDevBy(x, cy, tile float32, small bool, alpha uint8) float32 {
 	return u.DrawDevByColors(x, cy, tile, small, alpha, u.Th.Muted, u.Th.Text)
 }
 
-// DrawDevByColors is DrawDevBy with the colors of the words given (the Welcome pages have a palette of their own).
+// DrawDevByColors is DrawDevBy with the colors of the words given (for pages that have a palette of their own).
 func (u *UI) DrawDevByColors(x, cy, tile float32, small bool, alpha uint8, muted, strong gfx.Color) float32 {
 	f1, f2 := u.devByFonts(small)
 	u.DrawBrandTile(x, cy-tile/2, tile, alpha)

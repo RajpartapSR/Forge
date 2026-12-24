@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"forge/core"
 	"forge/gfx"
 )
@@ -158,7 +160,7 @@ func (a *App) exportOptions() []exportOption {
 	if dbl {
 		obj.notes[0] = "Vertex and face names and reference nodes are not part of an OBJ file, and Doubled mesh is ignored."
 	}
-	return append([]exportOption{xml, obj}, a.otherOptions()...)
+	return append(append([]exportOption{xml, obj}, a.otherOptions()...), a.pluginExportOptions()...)
 }
 
 func (a *App) drawExportChooser(W, H float32) {
@@ -306,8 +308,7 @@ func (a *App) drawExportChooser(W, H float32) {
 		chip := u.F(5, 12)
 		cw := chip.Width(o.ext) + u.dp(16)
 		chh := u.dp(22)
-		c.FillRoundRect(x+cardW-cpad-cw, yy+u.dp(6), cw, chh, chh/2, th.PillBg)
-		c.Text(chip, o.ext, x+cardW-cpad-cw+u.dp(8), yy+u.dp(6)+chh/2+(chip.Ascent-chip.Descent)/2, th.PillText)
+		u.tagFill(chip, o.ext, x+cardW-cpad-cw, yy+u.dp(6), cw, chh)
 		yy += u.dp(34) + u.dp(10)
 		yy += u.SectionLabel("Best for", cx, yy) + u.dp(4)
 		yy += u.Para(mf, o.best, cx, yy, tw, th.Body, 1.35) + u.dp(12)
@@ -380,6 +381,8 @@ func (a *App) drawExportChooser(W, H float32) {
 			a.exportXML()
 		case opts[pick].id == "ex-obj":
 			a.exportOBJ()
+		case strings.HasPrefix(opts[pick].id, "ex-pl-"):
+			a.exportPluginFormat(opts[pick].id)
 		default:
 			a.exportMesh(opts[pick].ext)
 		}

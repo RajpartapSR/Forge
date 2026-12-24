@@ -426,6 +426,7 @@ func (m *Model) MergeByDistance(ids []int, dist float32) int {
 	for id := range remap {
 		delete(m.Nodes, id)
 	}
+	m.remapLinksLocked(remap)
 	for _, t := range m.Triangles {
 		for i, v := range t.IDs {
 			if r, ok := remap[v]; ok {
@@ -462,7 +463,7 @@ func (m *Model) Check() Health {
 
 func (m *Model) checkLocked() Health {
 	var h Health
-	used := map[int]bool{}
+	used := m.linkNodesLocked() // a vertex that only a link uses is not loose
 	keys := make([]int, 0, len(m.Triangles))
 	for k := range m.Triangles {
 		keys = append(keys, k)
@@ -554,7 +555,7 @@ func (m *Model) CleanUp() (verts, tris int) {
 			delete(m.Triangles, k)
 		}
 	}
-	used := map[int]bool{}
+	used := m.linkNodesLocked() // links keep their vertices
 	for _, t := range m.Triangles {
 		for _, v := range t.IDs {
 			used[v] = true

@@ -9,11 +9,11 @@ import (
 // The Forge mark is drawn as vectors, so it is sharp at every size and takes its colors from the theme: a brighter
 // orange on the dark theme, a deeper one on the light theme, so it stands out against either page.
 
-type logoColors struct{ top, bottom, spark gfx.Color }
+type logoColors struct{ top, bottom gfx.Color }
 
-// logoPalette is the three colors the mark uses on the current theme and accent: the accent itself, a little warmer
-// and brighter at the top of the mark, a little deeper at its foot, with a lighter spark. With the Ember accent this
-// is the Forge orange; every other accent gives the same mark in its own color.
+// logoPalette is the two colors the mark uses on the current theme and accent: a little warmer and brighter at the
+// top of the mark, a little deeper at its foot. With the Ember accent this is the Forge orange; every other accent
+// gives the same mark in its own color.
 func (u *UI) logoPalette() logoColors {
 	th := u.Th
 	h, s, v := rgbToHSV(th.Accent)
@@ -21,14 +21,12 @@ func (u *UI) logoPalette() logoColors {
 		return logoColors{
 			top:    hsvToRGB(h+9, minf(s, 0.9), 1),
 			bottom: hsvToRGB(h-15, minf(s*1.05, 0.95), 1),
-			spark:  hsvToRGB(h+14, s*0.62, 1),
 		}
 	}
 	_ = v
 	return logoColors{
 		top:    hsvToRGB(h+3, minf(s, 1), 0.96),
 		bottom: hsvToRGB(h-14, minf(s*1.0, 0.97), 0.85),
-		spark:  hsvToRGB(h+12, minf(s, 1), 0.94),
 	}
 }
 
@@ -137,10 +135,5 @@ func (u *UI) DrawLogo(x, y, size float32, alpha uint8) {
 		logoPath(&logoScratch, logoAnvil, x, y, s)
 		c.FillPath(&logoScratch, col)
 		c.PopClip()
-	}
-	if s >= u.dp(26) { // the spark would only be a smudge on a small mark
-		logoScratch.Reset()
-		logoPath(&logoScratch, logoSpark, x, y, s)
-		c.FillPath(&logoScratch, pal.spark.WithAlpha(alpha))
 	}
 }

@@ -358,21 +358,22 @@ func animPath(dir string) string { return filepath.Join(dir, "anim.bin") }
 // DeleteState ran is dropped.
 func SaveAnim(dir string, s *AnimSet) {
 	ep := epoch.Load()
-	var data []byte
-	if s != nil && len(s.Clips) > 0 {
-		data = EncodeAnim(s)
-	}
 	fileLock.Lock()
 	defer fileLock.Unlock()
 	if ep != epoch.Load() {
 		return
 	}
-	if data == nil {
+	writeAnim(dir, s)
+}
+
+// writeAnim does the writing for SaveAnim; the caller holds the file lock.
+func writeAnim(dir string, s *AnimSet) {
+	if s == nil || len(s.Clips) == 0 {
 		os.Remove(animPath(dir))
 		return
 	}
 	os.MkdirAll(dir, 0o755)
-	WriteFileSafe(animPath(dir), data)
+	WriteFileSafe(animPath(dir), EncodeAnim(s))
 }
 
 // LoadAnim reads the clips saved with the project (nil when there are none or the file is damaged, which is then set aside).

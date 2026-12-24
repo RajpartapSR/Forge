@@ -130,9 +130,11 @@ func (a *App) drawExport(cx, cy, cw, ch float32) {
 		hb := u.beginHeader(rx, cy, rw)
 		hb.title(IconExport, "Export Preview")
 		hb.sep()
+		hb.segIcons(1)
 		if hb.button("e-frame", "Frame All", IconFrame, false, true) {
 			e.fitOnOpen = true
 		}
+		hb.segEnd()
 		// preview: pan with the mouse, scroll to zoom
 		e.interact(u, "cv-export", vx, vy, vw, vh, &canvasHooks{})
 		if e.fitOnOpen {
@@ -253,9 +255,9 @@ func (a *App) drawExport(cx, cy, cw, ch float32) {
 		a.propField(px, py, pw, "Face prefix", "e-tn", &e.triName, TextOpts{Hint: "Face name", Invalid: !core.ValidNamePrefix(e.triName)})
 	})
 	if a.hasTextures() {
-		texH := u.ParaHeight(hf, "Export OBJ also writes a .mtl file and the pictures next to the OBJ, so the texture comes with it. Scene XML files hold only vertices and faces and leave textures out.", w-2*u.dp(panelPad), 1.25)
+		texH := u.ParaHeight(hf, "Export OBJ also writes a .mtl file and the pictures next to the OBJ, so the texture comes with it. Scene XML files hold only vertices, faces and links and leave textures out.", w-2*u.dp(panelPad), 1.25)
 		y = a.panel("exp-tex", "Textures", x, y, w, texH, true, func(px, py, pw float32) {
-			u.Para(hf, "Export OBJ also writes a .mtl file and the pictures next to the OBJ, so the texture comes with it. Scene XML files hold only vertices and faces and leave textures out.", px, py, pw, th.Muted, 1.25)
+			u.Para(hf, "Export OBJ also writes a .mtl file and the pictures next to the OBJ, so the texture comes with it. Scene XML files hold only vertices, faces and links and leave textures out.", px, py, pw, th.Muted, 1.25)
 		})
 	}
 	u.EndScroll("export", bx, by, bw, bh, y-start+2*pad)
@@ -264,7 +266,12 @@ func (a *App) drawExport(cx, cy, cw, ch float32) {
 	fy := cy + ch - footerH
 	u.C.FillRectF(px, fy, panelW, footerH, th.Header)
 	u.C.FillRectF(px, fy, panelW, 1, th.Seam)
-	if u.Button("e-export", px+pad, fy+u.dp(8), panelW-2*pad, u.dp(30), "Export Model", BtnFilled, IconExport, true) {
+	pfW := u.F(5, 13).Width("Preflight") + u.dp(52)
+	pgap := u.dp(8)
+	if u.Button("e-preflight", px+pad, fy+u.dp(8), pfW, u.dp(30), "Preflight", BtnTonal, nil, true) {
+		a.OpenPreflight()
+	}
+	if u.Button("e-export", px+pad+pfW+pgap, fy+u.dp(8), panelW-2*pad-pfW-pgap, u.dp(30), "Export Model", BtnFilled, IconExport, true) {
 		a.openExportChooser()
 	}
 }
@@ -343,14 +350,7 @@ func (a *App) exportXML() {
 	if !strings.Contains(e.parent, "%") {
 		warn = true
 	}
-	opts := core.DefaultOptions()
-	opts.Scale = core.Parse(e.scales)
-	opts.MoveX, opts.MoveY, opts.MoveZ = core.Parse(e.offx), core.Parse(e.offy), core.Parse(e.offz)
-	opts.Parent, opts.NodeName, opts.TriName, opts.Doubled = e.parent, e.nodeName, e.triName, e.doubled
-	opts.Watermark, opts.WatermarkEnd = a.markText(), a.S.Mark.EndText()
-	for i, p := range strings.Split(e.ids, ",") {
-		opts.Nums[i] = strings.TrimSpace(p)
-	}
+	opts := a.xmlOptions()
 	path, ok := a.askExportPath("XML scene", "xml")
 	if !ok {
 		return
@@ -419,4 +419,20 @@ func (a *App) exportMesh(ext string) {
 		err := core.ExportMeshFile(path, a.M, scale, mx, my, mz, mark, markEnd)
 		return func() { a.exportDone(path, err) }
 	})
+}
+
+// xmlOptions gathers the scene-file settings from the export screen and the watermark.
+func (a *App) xmlOptions() core.Options {
+	e := a.exp
+	opts := core.DefaultOptions()
+	opts.Scale = core.Parse(e.scales)
+	opts.MoveX, opts.MoveY, opts.MoveZ = core.Parse(e.offx), core.Parse(e.offy), core.Parse(e.offz)
+	opts.Parent, opts.NodeName, opts.TriName, opts.Doubled = e.parent, e.nodeName, e.triName, e.doubled
+	opts.Watermark, opts.WatermarkEnd = a.markText(), a.S.Mark.EndText()
+	for i, p := range strings.Split(e.ids, ",") {
+		if i < len(opts.Nums) {
+			opts.Nums[i] = strings.TrimSpace(p)
+		}
+	}
+	return opts
 }

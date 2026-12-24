@@ -19,10 +19,22 @@ const historyElementBudget = 2500000
 const historyPictureBudget = 256 << 20
 
 type memo struct {
+	patch             *nodePatch // when set, this step only touched a few vertices and holds just those (the rest is nil)
 	nodes             map[int]DataNode
 	tris              map[int]Triangle
 	nextNode, nextTri int
 	mats              []*Material
+	links             map[int]Link
+	nextLink          int
+}
+
+// nodePatch is a small undo step: how a handful of vertices looked before a change (or that they did not exist yet).
+// Adding or moving a few vertices of a big model would otherwise copy the whole model for every step.
+type nodePatch struct {
+	ids      []int
+	old      []DataNode
+	had      []bool
+	nextNode int
 }
 
 type history struct {
@@ -32,7 +44,13 @@ type history struct {
 }
 
 func (m *Model) memoLocked() *memo {
-	s := &memo{nodes: make(map[int]DataNode, len(m.Nodes)), tris: make(map[int]Triangle, len(m.Triangles)), nextNode: m.NextNode, nextTri: m.NextTri, mats: append([]*Material(nil), m.Mats...)}
+	s := &memo{nodes: make(map[int]DataNode, len(m.Nodes)), tris: make(map[int]Triangle, len(m.Triangles)), nextNode: m.NextNode, nextTri: m.NextTri, mats: append([]*Material(nil), m.Mats...), nextLink: m.NextLink}
+	if len(m.Links) > 0 {
+		s.links = make(map[int]Link, len(m.Links))
+		for k, l := range m.Links {
+			s.links[k] = l.clone()
+		}
+	}
 	for k, n := range m.Nodes {
 		s.nodes[k] = *n
 	}
@@ -55,6 +73,14 @@ func (m *Model) restoreLocked(s *memo) {
 	}
 	m.NextNode, m.NextTri = s.nextNode, s.nextTri
 	m.Mats = append([]*Material(nil), s.mats...)
+	m.Links, m.NextLink = nil, s.nextLink
+	if len(s.links) > 0 {
+		m.Links = make(map[int]*Link, len(s.links))
+		for k, l := range s.links {
+			l := l.clone()
+			m.Links[k] = &l
+		}
+	}
 	m.rev++
 }
 
@@ -71,12 +97,56 @@ func (m *Model) pushLocked() {
 	m.trimPicturesLocked()
 }
 
+// pushNodesLocked is pushLocked for a change that only touches the given vertices (they may not exist yet: an add). The
+// step holds only those vertices, so it costs the same on a model of any size.
+func (m *Model) pushNodesLocked(ids []int) {
+	h := &m.hist
+	p := &nodePatch{ids: append([]int(nil), ids...), old: make([]DataNode, len(ids)), had: make([]bool, len(ids)), nextNode: m.NextNode}
+	for i, id := range p.ids {
+		if n := m.Nodes[id]; n != nil {
+			p.old[i], p.had[i] = *n, true
+		}
+	}
+	h.undo = append(h.undo, &memo{patch: p})
+	if len(h.undo) > historyLimit {
+		h.undo = append(h.undo[:0], h.undo[len(h.undo)-historyLimit:]...)
+	}
+	h.redo = nil
+	h.lastKey = ""
+}
+
+// applyPatchLocked puts the patched vertices back as they were and returns the patch that undoes that again.
+func (m *Model) applyPatchLocked(p *nodePatch) *nodePatch {
+	inv := &nodePatch{ids: p.ids, old: make([]DataNode, len(p.ids)), had: make([]bool, len(p.ids)), nextNode: m.NextNode}
+	for i, id := range p.ids {
+		n := m.Nodes[id]
+		if n != nil {
+			inv.old[i], inv.had[i] = *n, true
+		}
+		switch {
+		case p.had[i] && n != nil:
+			*n = p.old[i]
+		case p.had[i]:
+			c := p.old[i]
+			m.Nodes[id] = &c
+		case n != nil:
+			delete(m.Nodes, id)
+		}
+	}
+	m.NextNode = p.nextNode
+	m.rev++
+	return inv
+}
+
 // trimMeshLocked forgets the oldest undo steps while the mesh copies they hold are over historyElementBudget.
 func (m *Model) trimMeshLocked() {
 	h := &m.hist
 	total, keep := 0, 0
 	for i := len(h.undo) - 1; i >= 0; i-- {
-		total += len(h.undo[i].nodes) + len(h.undo[i].tris)
+		total += len(h.undo[i].nodes) + len(h.undo[i].tris) + len(h.undo[i].links)
+		if p := h.undo[i].patch; p != nil {
+			total += len(p.ids)
+		}
 		if total > historyElementBudget && i < len(h.undo)-1 {
 			break // this step would pass the budget: it and everything older go
 		}
@@ -127,6 +197,14 @@ func (m *Model) Checkpoint() {
 	m.pushLocked()
 }
 
+// CheckpointNodes is Checkpoint for an edit that only changes the given vertices (a drag of a selection): the step
+// holds just those vertices, so it stays quick on a big model.
+func (m *Model) CheckpointNodes(ids []int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pushNodesLocked(ids)
+}
+
 // CheckpointKey is Checkpoint for a stream of small edits of the same kind (arrow-key nudges, typing
 // into a field): edits with the same key less than a second apart count as one step.
 func (m *Model) CheckpointKey(key string, now time.Time) {
@@ -149,10 +227,14 @@ func (m *Model) Undo() bool {
 	if len(h.undo) == 0 {
 		return false
 	}
-	h.redo = append(h.redo, m.memoLocked())
 	s := h.undo[len(h.undo)-1]
 	h.undo = h.undo[:len(h.undo)-1]
 	h.lastKey = ""
+	if s.patch != nil {
+		h.redo = append(h.redo, &memo{patch: m.applyPatchLocked(s.patch)})
+		return true
+	}
+	h.redo = append(h.redo, m.memoLocked())
 	m.restoreLocked(s)
 	return true
 }
@@ -165,10 +247,14 @@ func (m *Model) Redo() bool {
 	if len(h.redo) == 0 {
 		return false
 	}
-	h.undo = append(h.undo, m.memoLocked())
 	s := h.redo[len(h.redo)-1]
 	h.redo = h.redo[:len(h.redo)-1]
 	h.lastKey = ""
+	if s.patch != nil {
+		h.undo = append(h.undo, &memo{patch: m.applyPatchLocked(s.patch)})
+		return true
+	}
+	h.undo = append(h.undo, m.memoLocked())
 	m.restoreLocked(s)
 	return true
 }
@@ -181,4 +267,37 @@ func (m *Model) ClearHistory() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.hist = history{}
+}
+
+// fullMemoBeforeLocked builds a whole-model copy of how the model looked before undo step i, for steps that only hold
+// a few vertices.
+func (m *Model) fullMemoBeforeLocked(i int) *memo {
+	h := &m.hist
+	k := i + 1
+	for k < len(h.undo) && h.undo[k].patch != nil {
+		k++
+	}
+	var base *memo
+	if k < len(h.undo) {
+		b := *h.undo[k]
+		b.nodes = make(map[int]DataNode, len(b.nodes))
+		for id, n := range h.undo[k].nodes {
+			b.nodes[id] = n
+		}
+		base = &b
+	} else {
+		base = m.memoLocked()
+	}
+	for j := k - 1; j >= i; j-- {
+		p := h.undo[j].patch
+		for x, id := range p.ids {
+			if p.had[x] {
+				base.nodes[id] = p.old[x]
+			} else {
+				delete(base.nodes, id)
+			}
+		}
+		base.nextNode = p.nextNode
+	}
+	return base
 }

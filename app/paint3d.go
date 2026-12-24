@@ -367,19 +367,14 @@ func (a *App) drawPaint(cx, cy, cw, ch float32) {
 	header := func(hb *hbar) {
 		hb.title(IconBrush, "Paint")
 		hb.sep()
-		if hb.button("p-undo", "Undo", IconUndo, false, m.CanUndo()) {
-			a.undo()
-		}
-		if hb.button("p-redo", "Redo", IconRedo, false, m.CanRedo()) {
-			a.redo()
-		}
-		hb.sep()
 		a.viewButtons(hb, "p")
 		hb.sep()
+		hb.segIcons(2)
 		if hb.button("p-frame", "Frame All", IconFrame, false, true) {
 			e.fit = true
 		}
 		a.cleanButton(hb, "p")
+		hb.segEnd()
 	}
 	dry := u.dryHeader(rx, cy, rw)
 	header(dry)
@@ -397,7 +392,7 @@ func (a *App) drawPaint(cx, cy, cw, ch float32) {
 	e.begin(u, m, vx, vy, vw, vh)
 	e.drawGrid(u)
 	m.Lock()
-	e.drawTriangles(u, m, pickSet{})
+	e.drawFaces(u, m, pickSet{})
 	m.Unlock()
 
 	// the size of the brush under the pointer

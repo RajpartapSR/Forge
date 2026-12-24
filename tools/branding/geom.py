@@ -10,7 +10,7 @@ def cub(p0,p1,p2,p3,n=14):
 # the F (stem, two slanted arms, chamfered corner)
 F=[(18,0),(100,0),(80,20),(24,20),(24,42),(34,32),(86,32),(68,50),(32,50),(24,58),(24,94),(0,78),(0,18)]
 
-# the anvil: face with a horn pointing at the spark, a waist and a base
+# the anvil: face with a horn, a waist and a base
 def anvil():
     pts=[(30,66),(88,66)]
     pts+=cub((88,66),(82,71),(71,72),(62,75))
@@ -20,7 +20,3 @@ def anvil():
     pts+=cub((30,100),(34,98),(38,95),(38,90))
     pts+=[(38,76),(30,76)]
     return pts
-def spark(cx,cy,r,w=0.28):
-    a=r; b=r*w
-    return [(cx,cy-a),(cx+b,cy-b),(cx+a,cy),(cx+b,cy+b),(cx,cy+a),(cx-b,cy+b),(cx-a,cy),(cx-b,cy-b)]
-SPARK=spark(82,54,8)

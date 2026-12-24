@@ -34,6 +34,8 @@ func (a *App) historyKeys(in *Input) {
 			a.redo()
 		case k.Key == KeyZ:
 			a.undo()
+		case k.Key == KeyS && !k.Shift && a.ready():
+			a.exportProject()
 		}
 	}
 }

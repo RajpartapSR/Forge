@@ -33,7 +33,13 @@ type Model struct {
 	mu        sync.Mutex
 	Nodes     map[int]*DataNode
 	Triangles map[int]*Triangle
-	Mats      []*Material  // texture materials; an entry is nil once its material was removed
+	Mats      []*Material   // texture materials; an entry is nil once its material was removed
+	Links     map[int]*Link // links between vertices (links.go)
+	gd        guideState    // guides and the reference mesh (guides.go); not part of the undo list
+	kind      string        // the model's label (kind.go); not part of the undo list
+	anim      *AnimSet      // the clip made by Drape (drape.go); not part of the undo list
+	animRev   uint64
+	NextLink  int
 	Snaps     []*SnapEntry // named save points (snapshots.go)
 	nextSnap  int
 	NextNode  int
@@ -60,7 +66,7 @@ func (m *Model) Touch() { m.rev++ }
 func (m *Model) AddNode(x, y, z float32, name string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.pushLocked()
+	m.pushNodesLocked([]int{m.NextNode})
 	return m.addNodeLocked(x, y, z, name)
 }
 
@@ -127,6 +133,7 @@ func (m *Model) ClearAll() {
 	m.Nodes = map[int]*DataNode{}
 	m.Triangles = map[int]*Triangle{}
 	m.Mats = nil
+	m.Links, m.NextLink = nil, 0
 	m.NextNode, m.NextTri = 0, 0
 	m.rev++
 }
@@ -348,6 +355,7 @@ type Snapshot struct {
 	TriHasUV          []bool
 	TriMat            []int
 	Mats              []*Material
+	Links             []Link // the live links, oldest first
 	NextNode, NextTri int
 }
 
@@ -379,6 +387,9 @@ func (m *Model) snapshotLocked() *Snapshot {
 		s.TriUV[i], s.TriHasUV[i], s.TriMat[i] = t.UV, t.HasUV, t.Mat
 	}
 	s.Mats = append([]*Material(nil), m.Mats...)
+	for _, id := range m.liveLinkIDsLocked() {
+		s.Links = append(s.Links, m.Links[id].clone())
+	}
 	return s
 }
 
